@@ -29,7 +29,8 @@ def redis_is_ready() -> bool:
     if not redis_url:
         return True
     try:
-        return bool(Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2).ping())
+        with Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2) as client:
+            return bool(client.ping())
     except RedisError:
         return False
 
