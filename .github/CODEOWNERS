@@ -1,8 +1,8 @@
-# Independent review is required for all application and documentation changes.
+# All changes require an independent review from policedbc.
 * @policedbc
 
-# Repository governance and workflow changes require both maintainers.
-/.github/ @cvsz @policedbc
-/AGENTS.md @cvsz @policedbc
-/SECURITY.md @cvsz @policedbc
-/LICENSE @cvsz @policedbc
+# Sensitive governance and workflow files have the same independent owner.
+/.github/ @policedbc
+/AGENTS.md @policedbc
+/SECURITY.md @policedbc
+/LICENSE @policedbc
