@@ -13,10 +13,10 @@ def _csv(name: str) -> list[str]:
 
 
 def checkout_configuration_error() -> str | None:
-    if os.getenv("PAYMENT_PROVIDER", "disabled").lower() != "stripe":
-        return "stripe_not_selected"
     if os.getenv("CHECKOUT_ENABLED", "false").lower() != "true":
         return "checkout_disabled"
+    if os.getenv("PAYMENT_PROVIDER", "disabled").lower() != "stripe":
+        return "stripe_not_selected"
     if os.getenv("ORDER_CREATION_ENABLED", "false").lower() != "true":
         return "order_creation_disabled"
     if os.getenv("PAYMENT_CAPTURE_ENABLED", "false").lower() != "true":
@@ -85,7 +85,7 @@ def create_checkout_session(*, order_id: str, order_number: str,
         shipping_options=[{"shipping_rate": rate} for rate in _csv("STRIPE_SHIPPING_RATE_IDS")],
         automatic_tax={"enabled": True},
         customer_creation="always",
-        expires_at=int(time.time()) + 1800,
+        expires_at=int(time.time()) + 2100,
         api_key=stripe_client_key(),
         idempotency_key=idempotency_key,
     )
