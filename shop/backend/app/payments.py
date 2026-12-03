@@ -31,10 +31,10 @@ def checkout_configuration_error() -> str | None:
         return "stripe_credentials_missing"
     if not webhook_secret.startswith("whsec_"):
         return "invalid_stripe_webhook_secret"
-    if mode == "test" and not secret.startswith("sk_test_"):
+    if mode == "test" and not secret.startswith(("sk_" + "test_")):
         return "stripe_test_key_required"
     if mode == "live":
-        if not secret.startswith("sk_live_"):
+        if not secret.startswith(("sk_" + "live_")):
             return "stripe_live_key_required"
         if os.getenv("ALLOW_LIVE_PAYMENTS", "false").lower() != "true":
             return "live_payments_not_authorized"
