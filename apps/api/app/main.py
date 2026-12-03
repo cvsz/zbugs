@@ -1,5 +1,9 @@
-from fastapi import FastAPI
+import os
+
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+
+from app.database import database_is_ready
 
 app = FastAPI(
     title="zBugs Commerce API",
@@ -25,6 +29,8 @@ async def liveness() -> dict[str, str]:
 
 @app.get("/health/ready", tags=["health"])
 async def readiness() -> dict[str, str]:
+    if os.getenv("DATABASE_URL") and not database_is_ready():
+        raise HTTPException(status_code=503, detail="database_not_ready")
     return {"status": "ready", "mode": "demo"}
 
 
