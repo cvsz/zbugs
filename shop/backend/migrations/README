@@ -1,0 +1,1 @@
+Migration scripts for the ZEAZ Shop database. Run `alembic upgrade head` before starting the API.
