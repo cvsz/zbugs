@@ -1,5 +1,5 @@
 # zBugs repository validation image; not the production application runtime.
-FROM python:3.12-alpine AS runtime
+FROM python:3.15-alpine AS runtime
 
 LABEL org.opencontainers.image.vendor="ZEAZDEV"
 LABEL description="zBugs repository validation image"
