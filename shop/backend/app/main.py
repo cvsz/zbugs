@@ -118,7 +118,7 @@ def admin_create_product(payload: ProductCreate, db: Annotated[Session, Depends(
     return product
 
 
-@app.patch("/api/admin/products/{product_id}", response_model=ProductOut, dependencies=[Depends(require_admin)])
+@app.put("/api/admin/products/{product_id}", response_model=ProductOut, dependencies=[Depends(require_admin)])
 def admin_update_product(
     product_id: str,
     payload: ProductCreate,
