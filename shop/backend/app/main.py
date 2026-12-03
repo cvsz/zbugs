@@ -348,7 +348,6 @@ def create_checkout(
         session = create_checkout_session(
             order_id=order.id,
             order_number=order.order_number,
-            currency=order.currency,
             line_items=stripe_lines,
             idempotency_key=f"zeaz-shop-{order.id}",
         )
