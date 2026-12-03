@@ -2,16 +2,8 @@ name: Application CI
 on:
   pull_request:
     branches: [main]
-    paths:
-      - "apps/**"
-      - "docker-compose.yml"
-      - ".github/workflows/application-ci.yml"
   push:
     branches: [main]
-    paths:
-      - "apps/**"
-      - "docker-compose.yml"
-      - ".github/workflows/application-ci.yml"
 permissions:
   contents: read
 concurrency:
