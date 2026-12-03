@@ -45,7 +45,7 @@ class ProductCreate(BaseModel):
     slug: str = Field(min_length=2, max_length=120, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
     name: str = Field(min_length=2, max_length=200)
     description: str = Field(default="", max_length=10000)
-    price_minor: int | None = Field(default=None, ge=1)
+    price_minor: int | None = Field(default=None, ge=1, le=99_999_999)
     currency: str | None = Field(default=None, min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
     stock_on_hand: int = Field(default=0, ge=0, le=1000000)
     published: bool = False
@@ -272,7 +272,7 @@ def _apply_checkout_session(db: Session, event_type: str, session_object) -> Non
     if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
         payment_status = _get(session_object, "payment_status")
         amount_total = _get(session_object, "amount_total")
-        if payment_status == "paid" and isinstance(amount_total, int) and amount_total >= order.subtotal_minor:
+        if payment_status == "paid" and isinstance(amount_total, int) and order.subtotal_minor <= amount_total <= 2_147_483_647:
             order.total_minor = amount_total
             _mark_paid(db, order, session_object)
         elif event_type == "checkout.session.async_payment_succeeded":
@@ -328,6 +328,8 @@ def create_checkout(
             subtotal += product.price_minor * quantity
         if len(currencies) != 1:
             raise HTTPException(status_code=409, detail="All cart items must use the same currency")
+        if subtotal > 99_999_999:
+            raise HTTPException(status_code=422, detail="Cart subtotal exceeds the supported payment limit")
         currency = currencies.pop()
         order = Order(
             id=str(uuid4()),
