@@ -57,7 +57,21 @@
       fulfilled.addEventListener('click', () => updateOrder(order.id, { status: 'fulfilled', shipping_carrier: carrier.value, tracking_number: tracking.value }));
       const save = document.createElement('button'); save.className = 'secondary'; save.textContent = 'Save shipping details';
       save.addEventListener('click', () => updateOrder(order.id, { shipping_carrier: carrier.value, tracking_number: tracking.value }));
-      controls.append(carrier, tracking, processing, fulfilled, save);
+      const refund = document.createElement('button'); refund.className = 'secondary'; refund.textContent = 'Refund remaining balance';
+      refund.disabled = !['paid', 'processing', 'fulfilled'].includes(order.status) || order.total_minor <= order.refunded_minor;
+      refund.addEventListener('click', async () => {
+        if (!window.confirm('Issue a Stripe refund for the remaining refundable balance? This action sends a real request to the configured Stripe environment.')) return;
+        try {
+          const result = await request('/api/admin/orders/' + encodeURIComponent(order.id) + '/refund', {
+            method: 'POST',
+            headers: { 'Idempotency-Key': 'admin-refund-' + crypto.randomUUID() },
+            body: JSON.stringify({ reason: 'requested_by_customer' })
+          });
+          status('orders', 'Refund ' + result.status + ' • ' + result.amount_minor + ' minor units');
+          await refreshOrders();
+        } catch (error) { status('orders', error.message); }
+      });
+      controls.append(carrier, tracking, processing, fulfilled, save, refund);
       if (order.manual_review_required) {
         const warning = document.createElement('small'); warning.textContent = 'Blocked from fulfillment until payment/inventory reconciliation is completed.'; warning.setAttribute('role', 'alert'); info.append(warning);
       }
