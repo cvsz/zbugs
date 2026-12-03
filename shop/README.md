@@ -9,7 +9,7 @@ Storefront and Stripe Checkout commerce foundation for https://shop.zeaz.dev.
 - Stripe-hosted Checkout Sessions using server-side database prices and shipping/tax configuration.
 - Required idempotency keys, inventory reservations, immutable order-item snapshots and signed Stripe webhook verification.
 - Webhook event deduplication, payment/order reconciliation and inventory release for failed/expired sessions.
-- Docker Compose private data network; API-only outbound network for Stripe HTTPS; only Nginx binds to loopback.
+- Docker Compose isolates PostgreSQL on an internal data network, separates app ingress, and grants Stripe egress only to the API; only Nginx binds to loopback.
 - Nginx checkout rate limiting and health checks.
 
 ## Run locally
