@@ -27,7 +27,7 @@ The implementation must not depend on Shopify at runtime. Reproduce only the gen
 - Edge: Cloudflare for DNS/CDN/WAF/TLS under the designated infrastructure owner's control.
 - Quality: Pytest, Playwright, GitHub Actions, CodeQL, dependency review.
 
-Implemented in the current demo branch: Next.js storefront, FastAPI health/catalog API, and loopback-only Docker Compose. PostgreSQL, Redis, persistence, authentication, admin, checkout, payments, fulfillment, and production operations remain unimplemented.
+Implemented in the current demo branch: Next.js storefront, FastAPI health/catalog API, SQLAlchemy data models, an Alembic initial migration, and a loopback-only Docker Compose stack with PostgreSQL and Redis. The API currently checks database/Redis readiness; catalog responses remain static and non-purchasable. Authentication, admin, cart, checkout, payments, fulfillment, background jobs, and production operations remain unimplemented.
 
 ## Repository map
 
