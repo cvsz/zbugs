@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.models import Base, Product, ProductVariant
+from app.models import Base, Inventory, Product, ProductVariant, WebhookEvent
 
 client = TestClient(app)
 
@@ -44,6 +44,40 @@ def test_product_variant_schema_enforces_unique_sku_and_nonnegative_price() -> N
         try:
             session.commit()
             raise AssertionError("Duplicate SKU should be rejected")
+        except IntegrityError:
+            session.rollback()
+    engine.dispose()
+
+
+def test_inventory_constraints_prevent_negative_or_overallocated_stock() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        product = Product(slug="inventory-demo", name="Inventory Demo")
+        session.add(product)
+        session.flush()
+        variant = ProductVariant(product_id=product.id, sku="INV-1", name="Default", price_minor=0, currency="USD")
+        session.add(variant)
+        session.flush()
+        session.add(Inventory(product_variant_id=variant.id, on_hand=2, reserved=3))
+        try:
+            session.commit()
+            raise AssertionError("Reserved stock cannot exceed on-hand stock")
+        except IntegrityError:
+            session.rollback()
+    engine.dispose()
+
+
+def test_webhook_event_identity_is_unique_per_provider() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        session.add(WebhookEvent(provider="demo", event_id="evt-1", payload_hash="a" * 64))
+        session.commit()
+        session.add(WebhookEvent(provider="demo", event_id="evt-1", payload_hash="b" * 64))
+        try:
+            session.commit()
+            raise AssertionError("Duplicate provider event must be rejected")
         except IntegrityError:
             session.rollback()
     engine.dispose()
