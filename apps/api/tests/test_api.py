@@ -81,3 +81,20 @@ def test_webhook_event_identity_is_unique_per_provider() -> None:
         except IntegrityError:
             session.rollback()
     engine.dispose()
+
+
+def test_readiness_fails_when_configured_database_is_unavailable(monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://invalid:invalid@127.0.0.1:1/unavailable")
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setattr("app.main.database_is_ready", lambda: False)
+    response = client.get("/health/ready")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "database_not_ready"
+
+
+def test_readiness_fails_when_configured_redis_is_unavailable(monkeypatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
+    response = client.get("/health/ready")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "redis_not_ready"
