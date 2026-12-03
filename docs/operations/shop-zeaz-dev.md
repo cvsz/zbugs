@@ -10,7 +10,7 @@ Internet -> Cloudflare DNS/TLS/WAF/Access -> existing Tunnel
              -> API-only egress network -> Stripe HTTPS API
 ```
 
-Only Nginx is published and binds to loopback. PostgreSQL and FastAPI have no host-published ports. Nginx and FastAPI share a dedicated app-ingress bridge network; PostgreSQL is isolated on an internal data network shared only with FastAPI. FastAPI alone joins a separate egress network for Stripe HTTPS. The browser catalog is database-backed; admin product UI is at `/admin/`.
+Only Nginx is published and binds to loopback, running as UID/GID 101 with UID-owned tmpfs paths. PostgreSQL and FastAPI have no host-published ports. Nginx and FastAPI share a dedicated app-ingress bridge network; PostgreSQL is isolated on an internal data network shared only with FastAPI. FastAPI alone joins a separate egress network for Stripe HTTPS. The browser catalog is database-backed; admin product UI is at `/admin/`.
 
 ## Deploy
 
