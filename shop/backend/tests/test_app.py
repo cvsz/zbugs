@@ -526,3 +526,72 @@ def test_admin_refund_is_idempotent_and_bounded_by_paid_total(client, monkeypatc
         assert order.refunded_minor == 50000
         assert order.status == OrderStatus.paid
         assert len(db.scalars(select(StripeRefund)).all()) == 1
+
+
+def test_refund_webhook_reconciles_amount_and_flags_mismatch(client, monkeypatch):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+    from app.models import Order, StripeRefund
+
+    _enable_stripe_test_mode(monkeypatch)
+    product_id = _create_test_product(client)
+    monkeypatch.setattr(
+        "app.main.create_checkout_session",
+        lambda **kwargs: {"id": "cs_refund_webhook", "url": "https://checkout.stripe.com/c/pay/cs_refund_webhook"},
+    )
+    created = client.post(
+        "/api/checkout/session",
+        json={"items": [{"product_id": product_id, "quantity": 1}]},
+        headers={"host": "shop.zeaz.dev", "idempotency-key": "checkout-refund-webhook-0001"},
+    )
+    with Session(client.app.state.test_engine) as db:
+        order = db.scalar(select(Order))
+        order_id = order.id
+    paid = {
+        "id": "evt_refund_webhook_paid", "type": "checkout.session.completed", "livemode": False,
+        "data": {"object": {
+            "id": "cs_refund_webhook", "client_reference_id": order_id, "metadata": {"order_id": order_id},
+            "currency": "thb", "amount_subtotal": 129900, "amount_total": 129900,
+            "payment_status": "paid", "payment_intent": "pi_refund_webhook",
+        }},
+    }
+    monkeypatch.setattr("app.main.stripe.Webhook.construct_event", lambda *args, **kwargs: paid)
+    assert client.post("/api/webhooks/stripe", content=b"{}", headers={"host": "shop.zeaz.dev", "stripe-signature": "t=1,v1=test"}).status_code == 200
+
+    with Session(client.app.state.test_engine) as db:
+        db.add(StripeRefund(
+            order_id=order_id, idempotency_key="refund-webhook-valid-0001",
+            stripe_refund_id="re_refund_valid", amount_minor=50000, currency="THB", status="pending",
+        ))
+        db.add(StripeRefund(
+            order_id=order_id, idempotency_key="refund-webhook-mismatch-01",
+            stripe_refund_id="re_refund_mismatch", amount_minor=10000, currency="THB", status="pending",
+        ))
+        db.commit()
+
+    def send_refund(event_id, refund_id, amount):
+        event = {
+            "id": event_id, "type": "refund.updated", "livemode": False,
+            "data": {"object": {
+                "id": refund_id, "amount": amount, "currency": "thb",
+                "status": "succeeded", "payment_intent": "pi_refund_webhook",
+            }},
+        }
+        monkeypatch.setattr("app.main.stripe.Webhook.construct_event", lambda *args, **kwargs: event)
+        return client.post("/api/webhooks/stripe", content=b"{}", headers={"host": "shop.zeaz.dev", "stripe-signature": "t=1,v1=test"})
+
+    valid = send_refund("evt_refund_valid", "re_refund_valid", 50000)
+    assert valid.status_code == 200
+    with Session(client.app.state.test_engine) as db:
+        order = db.get(Order, order_id)
+        assert order.refunded_minor == 50000
+        assert order.manual_review_required is False
+
+    mismatch = send_refund("evt_refund_mismatch", "re_refund_mismatch", 9999)
+    assert mismatch.status_code == 200
+    with Session(client.app.state.test_engine) as db:
+        order = db.get(Order, order_id)
+        refund = db.scalar(select(StripeRefund).where(StripeRefund.stripe_refund_id == "re_refund_mismatch"))
+        assert order.refunded_minor == 50000
+        assert order.manual_review_required is True
+        assert refund.status == "pending"
