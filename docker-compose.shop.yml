@@ -78,12 +78,13 @@ services:
         condition: service_healthy
     networks:
       - shop-ingress
+    user: "101:101"
     restart: unless-stopped
     read_only: true
     tmpfs:
-      - /tmp:size=16m,noexec,nosuid,nodev
-      - /var/cache/nginx:size=16m
-      - /var/run:size=1m
+      - /tmp:size=16m,noexec,nosuid,nodev,uid=101,gid=101,mode=0755
+      - /var/cache/nginx:size=16m,uid=101,gid=101,mode=0755
+      - /var/run:size=1m,uid=101,gid=101,mode=0755
     cap_drop:
       - ALL
     security_opt:
