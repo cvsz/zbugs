@@ -179,14 +179,20 @@ def _mark_paid(db: Session, order: Order, session_object) -> None:
     if order.status == OrderStatus.paid:
         return
     if order.status == OrderStatus.pending_payment:
-        for item in order.items:
-            product = db.get(Product, item.product_id)
-            if product is None or product.reserved_stock < item.quantity or product.stock_on_hand < item.quantity:
-                order.manual_review_required = True
-                logger.error("Payment inventory exception for order_id=%s", order.id)
-                continue
-            product.reserved_stock -= item.quantity
-            product.stock_on_hand -= item.quantity
+        products = [(db.get(Product, item.product_id), item) for item in order.items]
+        inventory_valid = all(
+            product is not None
+            and product.reserved_stock >= item.quantity
+            and product.stock_on_hand >= item.quantity
+            for product, item in products
+        )
+        if inventory_valid:
+            for product, item in products:
+                product.reserved_stock -= item.quantity
+                product.stock_on_hand -= item.quantity
+        else:
+            order.manual_review_required = True
+            logger.error("Payment inventory exception for order_id=%s", order.id)
     else:
         order.manual_review_required = True
         logger.error("Payment received after terminal order state; manual review required order_id=%s", order.id)
@@ -218,6 +224,10 @@ def _apply_checkout_session(db: Session, event_type: str, session_object) -> Non
     subtotal = _get(session_object, "amount_subtotal")
     if currency != order.currency or subtotal != order.subtotal_minor:
         order.manual_review_required = True
+        if _get(session_object, "payment_status") == "paid":
+            order.status = OrderStatus.paid
+            order.paid_at = datetime.now(timezone.utc)
+            order.stripe_payment_intent_id = _get(session_object, "payment_intent")
         logger.error("Stripe amount or currency mismatch for order_id=%s", order.id)
         return
 
@@ -332,6 +342,9 @@ def create_checkout(
             order = db.scalar(select(Order).where(Order.idempotency_key == idempotency_key))
             if order is None:
                 raise HTTPException(status_code=409, detail="Checkout request conflicted; retry with the same idempotency key") from None
+            existing_items = {item.product_id: item.quantity for item in order.items}
+            if existing_items != requested:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used for a different cart")
 
     stripe_lines = [
         {
