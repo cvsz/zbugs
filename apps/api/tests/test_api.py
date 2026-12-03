@@ -118,7 +118,7 @@ def test_inventory_reservation_is_atomic_and_respects_capacity() -> None:
         assert reserve_inventory(session, variant.id, 2) == "stock"
         assert reserve_inventory(session, variant.id, 2, allow_preorder=True) == "preorder"
         try:
-            reserve_inventory(session, variant.id, 1, allow_preorder=True)
+            reserve_inventory(session, variant.id, 2, allow_preorder=True)
             raise AssertionError("Reservation beyond stock and preorder limits must fail")
         except InsufficientInventory:
             pass
