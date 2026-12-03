@@ -94,7 +94,7 @@ def create_checkout_session(*, order_id: str, order_number: str,
     )
 
 
-def create_stripe_refund(*, payment_intent: str, amount_minor: int, reason: str | None, idempotency_key: str):
+def create_stripe_refund(*, payment_intent: str, amount_minor: int, reason: str | None, idempotency_key: str, order_id: str):
     mode = os.getenv("STRIPE_MODE", "test").lower()
     secret = os.getenv("STRIPE_SECRET_KEY", "")
     if mode == "test" and not secret.startswith("sk_test_"):
@@ -111,6 +111,7 @@ def create_stripe_refund(*, payment_intent: str, amount_minor: int, reason: str 
         payment_intent=payment_intent,
         amount=amount_minor,
         reason=reason,
+        metadata={"order_id": order_id},
         api_key=secret,
         idempotency_key=idempotency_key,
     )
