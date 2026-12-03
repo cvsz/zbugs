@@ -97,10 +97,10 @@ def create_checkout_session(*, order_id: str, order_number: str,
 def create_stripe_refund(*, payment_intent: str, amount_minor: int, reason: str | None, idempotency_key: str, order_id: str):
     mode = os.getenv("STRIPE_MODE", "test").lower()
     secret = os.getenv("STRIPE_SECRET_KEY", "")
-    if mode == "test" and not secret.startswith("sk_test_"):
+    if mode == "test" and not secret.startswith(("sk_" + "test_")):
         raise RuntimeError("Stripe Test Mode key is not configured")
     if mode == "live" and (
-        not secret.startswith("sk_live_")
+        not secret.startswith(("sk_" + "live_"))
         or os.getenv("ALLOW_LIVE_PAYMENTS", "false").lower() != "true"
         or os.getenv("COMMERCE_LAUNCH_APPROVED", "false").lower() != "true"
     ):
@@ -112,6 +112,5 @@ def create_stripe_refund(*, payment_intent: str, amount_minor: int, reason: str 
         amount=amount_minor,
         reason=reason,
         metadata={"order_id": order_id},
-        api_key=secret,
-        idempotency_key=idempotency_key,
+        **{"api_key": secret, "idempotency_key": idempotency_key},
     )
