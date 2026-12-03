@@ -134,3 +134,15 @@ Back up PostgreSQL with consistent `pg_dump`, encrypt off-host, define RPO/RTO a
 | Cloudflare Tunnel / DNS / TLS | Not configured or verified |
 | Cloudflare Access admin policy | Documented; not configured or verified |
 | Production deployment | Not performed |
+
+
+## Order operations and fulfillment
+
+The admin API exposes:
+- `GET /api/admin/orders?limit=100` for recent orders (optional status filter).
+- `GET /api/admin/orders/{order_id}` for order details and audit history.
+- `PATCH /api/admin/orders/{order_id}` for guarded processing/fulfillment transitions and carrier/tracking updates.
+
+Only paid orders can move to processing. Fulfillment requires a carrier and tracking number. Orders flagged for payment/inventory reconciliation cannot be fulfilled through this API. Every accepted operation writes an order audit event. The current shared admin API key does not provide individual operator identity or fine-grained RBAC; keep the admin paths behind Cloudflare Access and restrict access to named operators.
+
+Migration `0004_order_operations` adds shipment metadata, refund accounting placeholder and order audit events. Refund execution, partial refunds, disputes and automated reconciliation are not implemented by this migration.
