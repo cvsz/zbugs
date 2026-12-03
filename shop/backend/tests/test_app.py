@@ -17,6 +17,7 @@ def client(monkeypatch):
     )
     TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     Base.metadata.create_all(engine)
+    app.state.test_engine = engine
 
     def override_get_db():
         db = TestingSession()
@@ -95,3 +96,178 @@ def test_duplicate_sku_or_slug_is_rejected(client):
 def test_unknown_host_is_rejected(client):
     response = client.get("/api/catalog", headers={"host": "attacker.invalid"})
     assert response.status_code == 400
+
+
+def _enable_stripe_test_mode(monkeypatch):
+    monkeypatch.setenv("PAYMENT_PROVIDER", "stripe")
+    monkeypatch.setenv("CHECKOUT_ENABLED", "true")
+    monkeypatch.setenv("ORDER_CREATION_ENABLED", "true")
+    monkeypatch.setenv("PAYMENT_CAPTURE_ENABLED", "true")
+    monkeypatch.setenv("CUSTOMER_DATA_COLLECTION_ENABLED", "true")
+    monkeypatch.setenv("STRIPE_MODE", "test")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_unit_test_key")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_unit_test_secret")
+    monkeypatch.setenv("SHOP_PUBLIC_ORIGIN", "https://shop.zeaz.dev")
+    monkeypatch.setenv("STRIPE_ALLOWED_SHIPPING_COUNTRIES", "TH")
+    monkeypatch.setenv("STRIPE_SHIPPING_RATE_IDS", "shr_test_shipping")
+    monkeypatch.setenv("STRIPE_AUTOMATIC_TAX_ENABLED", "true")
+
+
+def _create_test_product(client, stock=5):
+    headers = {"host": "shop.zeaz.dev", "x-shop-admin-key": "test-admin-secret"}
+    response = client.post("/api/admin/products", json={
+        "sku": "STRIPE-001",
+        "slug": "stripe-test-product",
+        "name": "Stripe Test Product",
+        "description": "Test-only product",
+        "price_minor": 129900,
+        "currency": "THB",
+        "stock_on_hand": stock,
+        "published": True,
+    }, headers=headers)
+    assert response.status_code == 201
+    return response.json()["id"]
+
+
+def test_checkout_is_fail_closed_without_stripe_configuration(client):
+    response = client.post(
+        "/api/checkout/session",
+        json={"items": [{"product_id": "00000000-0000-0000-0000-000000000000", "quantity": 1}]},
+        headers={"host": "shop.zeaz.dev", "idempotency-key": "checkout-disabled-key-001"},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"]["reason"] == "checkout_disabled"
+
+
+def test_stripe_checkout_and_webhook_are_idempotent(client, monkeypatch):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+    from app.models import Order, OrderStatus, Product, StripeWebhookEvent
+
+    _enable_stripe_test_mode(monkeypatch)
+    product_id = _create_test_product(client)
+    stripe_calls = []
+
+    def fake_create_checkout_session(**kwargs):
+        stripe_calls.append(kwargs)
+        return {"id": "cs_test_123", "url": "https://checkout.stripe.com/c/pay/cs_test_123"}
+
+    monkeypatch.setattr("app.main.create_checkout_session", fake_create_checkout_session)
+    request_headers = {
+        "host": "shop.zeaz.dev",
+        "idempotency-key": "checkout-test-idempotency-0001",
+    }
+    payload = {"items": [{"product_id": product_id, "quantity": 1}]}
+    first = client.post("/api/checkout/session", json=payload, headers=request_headers)
+    second = client.post("/api/checkout/session", json=payload, headers=request_headers)
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert first.json() == second.json()
+    assert len(stripe_calls) == 1
+
+    with Session(client.app.state.test_engine) as db:
+        order = db.scalar(select(Order))
+        assert order.status == OrderStatus.pending_payment
+        assert order.stripe_checkout_session_id == "cs_test_123"
+        assert db.get(Product, product_id).reserved_stock == 1
+        order_id = order.id
+
+    event = {
+        "id": "evt_test_checkout_paid_001",
+        "type": "checkout.session.completed",
+        "data": {"object": {
+            "id": "cs_test_123",
+            "client_reference_id": order_id,
+            "metadata": {"order_id": order_id},
+            "currency": "thb",
+            "amount_subtotal": 129900,
+            "amount_total": 139900,
+            "payment_status": "paid",
+            "payment_intent": "pi_test_123",
+            "customer_details": {"name": "Test Customer", "email": "customer@example.test"},
+            "shipping_details": {
+                "name": "Test Customer",
+                "address": {"line1": "1 Test Road", "city": "Bangkok", "postal_code": "10900", "country": "TH"},
+            },
+        }},
+    }
+    monkeypatch.setattr("app.main.stripe.Webhook.construct_event", lambda *args, **kwargs: event)
+    webhook_headers = {"host": "shop.zeaz.dev", "stripe-signature": "t=1,v1=test"}
+    delivered = client.post("/api/webhooks/stripe", content=b"{}", headers=webhook_headers)
+    duplicate = client.post("/api/webhooks/stripe", content=b"{}", headers=webhook_headers)
+    assert delivered.status_code == 200
+    assert duplicate.status_code == 200
+    assert duplicate.json()["duplicate"] is True
+
+    with Session(client.app.state.test_engine) as db:
+        order = db.get(Order, order_id)
+        product = db.get(Product, product_id)
+        assert order.status == OrderStatus.paid
+        assert order.total_minor == 139900
+        assert order.customer_email == "customer@example.test"
+        assert order.shipping_address is not None
+        assert product.stock_on_hand == 4
+        assert product.reserved_stock == 0
+        assert len(db.scalars(select(StripeWebhookEvent)).all()) == 1
+
+
+def test_stripe_webhook_rejects_invalid_signature(client, monkeypatch):
+    _enable_stripe_test_mode(monkeypatch)
+
+    def reject_signature(*args, **kwargs):
+        raise ValueError("invalid signature")
+
+    monkeypatch.setattr("app.main.stripe.Webhook.construct_event", reject_signature)
+    response = client.post(
+        "/api/webhooks/stripe",
+        content=b'{"id":"evt_invalid","type":"checkout.session.completed"}',
+        headers={"host": "shop.zeaz.dev", "stripe-signature": "invalid"},
+    )
+    assert response.status_code == 400
+
+
+def test_stripe_checkout_releases_inventory_after_expired_session(client, monkeypatch):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+    from app.models import Order, OrderStatus, Product
+
+    _enable_stripe_test_mode(monkeypatch)
+    product_id = _create_test_product(client)
+    monkeypatch.setattr(
+        "app.main.create_checkout_session",
+        lambda **kwargs: {"id": "cs_test_expired", "url": "https://checkout.stripe.com/c/pay/cs_test_expired"},
+    )
+    response = client.post(
+        "/api/checkout/session",
+        json={"items": [{"product_id": product_id, "quantity": 2}]},
+        headers={"host": "shop.zeaz.dev", "idempotency-key": "checkout-expiry-test-0001"},
+    )
+    assert response.status_code == 201
+    with Session(client.app.state.test_engine) as db:
+        order = db.scalar(select(Order))
+        order_id = order.id
+
+    event = {
+        "id": "evt_test_checkout_expired_001",
+        "type": "checkout.session.expired",
+        "data": {"object": {
+            "id": "cs_test_expired",
+            "client_reference_id": order_id,
+            "metadata": {"order_id": order_id},
+            "currency": "thb",
+            "amount_subtotal": 259800,
+        }},
+    }
+    monkeypatch.setattr("app.main.stripe.Webhook.construct_event", lambda *args, **kwargs: event)
+    expired = client.post(
+        "/api/webhooks/stripe",
+        content=b"{}",
+        headers={"host": "shop.zeaz.dev", "stripe-signature": "t=1,v1=test"},
+    )
+    assert expired.status_code == 200
+    with Session(client.app.state.test_engine) as db:
+        order = db.get(Order, order_id)
+        product = db.get(Product, product_id)
+        assert order.status == OrderStatus.cancelled
+        assert product.stock_on_hand == 5
+        assert product.reserved_stock == 0
