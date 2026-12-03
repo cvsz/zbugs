@@ -148,6 +148,8 @@ def admin_update_product(
         raise HTTPException(status_code=404, detail="Product not found")
     if payload.published and (payload.price_minor is None or payload.currency is None):
         raise HTTPException(status_code=422, detail="Published products require a verified price and currency")
+    if payload.stock_on_hand < product.reserved_stock:
+        raise HTTPException(status_code=409, detail="Stock cannot be reduced below active reservations")
     for field, value in payload.model_dump().items():
         setattr(product, field, value.strip().upper() if field == "sku" else value)
     try:
