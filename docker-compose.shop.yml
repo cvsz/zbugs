@@ -50,6 +50,7 @@ services:
         condition: service_healthy
     networks:
       - shop-internal
+      - shop-egress
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -97,6 +98,8 @@ networks:
   shop-internal:
     driver: bridge
     internal: true
+  shop-egress:
+    driver: bridge
 
 volumes:
   shop-postgres:
