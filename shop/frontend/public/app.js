@@ -111,6 +111,38 @@
       button.textContent = tr('✓ เพิ่มแล้วในรายการสนใจ', '✓ ADDED TO INTEREST LIST');
     }
   });
+  const checkoutButton = $('.checkout-disabled');
+  checkoutButton.addEventListener('click', async () => {
+    if (checkoutButton.disabled || state.items.size === 0) return;
+    checkoutButton.disabled = true;
+    checkoutButton.textContent = tr('กำลังเชื่อมต่อระบบชำระเงิน…', 'Connecting to secure checkout…');
+    try {
+      const response = await fetch('/api/checkout/session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': crypto.randomUUID()
+        },
+        body: JSON.stringify({
+          items: [...state.items.entries()].map(([product_id, item]) => ({
+            product_id,
+            quantity: item.quantity
+          }))
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail?.reason || result.detail || 'Checkout is unavailable');
+      if (!result.checkout_url || !result.checkout_url.startsWith('https://checkout.stripe.com/')) {
+        throw new Error('Invalid secure checkout URL');
+      }
+      window.location.assign(result.checkout_url);
+    } catch (error) {
+      $('.drawer-warning').textContent = tr('ไม่สามารถเริ่มชำระเงินได้: ', 'Unable to start checkout: ') + String(error.message || error);
+      checkoutButton.disabled = false;
+      checkoutButton.textContent = tr('ลองเริ่มชำระเงินอีกครั้ง', 'TRY CHECKOUT AGAIN');
+    }
+  });
+
   $('#open-cart').addEventListener('click', () => { backdrop.hidden = false; });
   $('#close-cart').addEventListener('click', () => { backdrop.hidden = true; });
   backdrop.addEventListener('click', (event) => { if (event.target === backdrop) backdrop.hidden = true; });
@@ -132,9 +164,10 @@
   fetch('/api/commerce/status')
     .then((response) => response.json())
     .then((status) => {
-      if (status.checkout_enabled !== true || status.order_creation_enabled !== true) {
-        $('.checkout-disabled span').textContent = tr('ยังไม่เปิดรับคำสั่งซื้อ', 'CHECKOUT NOT AVAILABLE');
-      }
+      checkoutButton.disabled = status.checkout_enabled !== true || status.order_creation_enabled !== true;
+      checkoutButton.querySelector('span').textContent = checkoutButton.disabled
+        ? tr('ยังไม่เปิดรับคำสั่งซื้อ', 'CHECKOUT NOT AVAILABLE')
+        : tr('ไปชำระเงินอย่างปลอดภัย', 'PROCEED TO SECURE CHECKOUT');
     })
     .catch(() => {});
 })();
