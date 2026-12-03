@@ -44,6 +44,7 @@ jobs:
 
   compose-config:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Validate Compose configuration
@@ -54,9 +55,19 @@ jobs:
         run: |
           docker compose --env-file .env.shop.example -f docker-compose.shop.yml up -d
           trap 'docker compose --env-file .env.shop.example -f docker-compose.shop.yml down -v' EXIT
+          ready=0
           for attempt in $(seq 1 30); do
-            if curl --fail http://127.0.0.1:8088/healthz && curl --fail http://127.0.0.1:8088/api/healthz; then break; fi
+            if curl --connect-timeout 2 --max-time 5 --fail http://127.0.0.1:8088/healthz \
+              && curl --connect-timeout 2 --max-time 5 --fail http://127.0.0.1:8088/api/healthz; then
+              ready=1
+              break
+            fi
             sleep 2
           done
-          curl --fail http://127.0.0.1:8088/api/catalog
-          curl --fail http://127.0.0.1:8088/api/commerce/status
+          if [ "$ready" -ne 1 ]; then
+            docker compose --env-file .env.shop.example -f docker-compose.shop.yml ps
+            docker compose --env-file .env.shop.example -f docker-compose.shop.yml logs --no-color --tail=200
+            exit 1
+          fi
+          curl --connect-timeout 2 --max-time 5 --fail http://127.0.0.1:8088/api/catalog
+          curl --connect-timeout 2 --max-time 5 --fail http://127.0.0.1:8088/api/commerce/status
