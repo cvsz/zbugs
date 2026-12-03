@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import os
-import re
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -142,11 +141,13 @@ def admin_update_product(
 
 @app.get("/api/commerce/status")
 async def commerce_status():
+    provider = os.getenv("PAYMENT_PROVIDER", "disabled").lower()
     return JSONResponse({
         "catalog": "database",
         "checkout_enabled": False,
-        "payment_provider": "not_configured",
+        "payment_provider": provider,
+        "payment_integration": "sdk_configured_adapter_pending" if provider == "stripe" else "not_configured",
         "order_creation_enabled": False,
         "customer_data_collection_enabled": False,
-        "reason": "Payment, seller, tax, shipping and privacy launch gates are not verified.",
+        "reason": "Checkout remains disabled until Stripe checkout, signed webhooks, order lifecycle, seller, tax, shipping and privacy gates are verified.",
     })
