@@ -2,6 +2,8 @@ import os
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from redis import Redis
+from redis.exceptions import RedisError
 
 from app.database import database_is_ready
 
@@ -22,6 +24,16 @@ app.add_middleware(
 )
 
 
+def redis_is_ready() -> bool:
+    redis_url = os.getenv("REDIS_URL")
+    if not redis_url:
+        return True
+    try:
+        return bool(Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2).ping())
+    except RedisError:
+        return False
+
+
 @app.get("/health/live", tags=["health"])
 async def liveness() -> dict[str, str]:
     return {"status": "ok"}
@@ -31,6 +43,8 @@ async def liveness() -> dict[str, str]:
 async def readiness() -> dict[str, str]:
     if os.getenv("DATABASE_URL") and not database_is_ready():
         raise HTTPException(status_code=503, detail="database_not_ready")
+    if not redis_is_ready():
+        raise HTTPException(status_code=503, detail="redis_not_ready")
     return {"status": "ready", "mode": "demo"}
 
 
