@@ -50,6 +50,7 @@ services:
         condition: service_healthy
     networks:
       - shop-internal
+      - shop-ingress
       - shop-egress
     restart: unless-stopped
     read_only: true
@@ -76,7 +77,7 @@ services:
       api:
         condition: service_healthy
     networks:
-      - shop-internal
+      - shop-ingress
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -98,6 +99,8 @@ networks:
   shop-internal:
     driver: bridge
     internal: true
+  shop-ingress:
+    driver: bridge
   shop-egress:
     driver: bridge
 
