@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import os
+from urllib.parse import urlparse
+
+import stripe
+
+
+def _csv(name: str) -> list[str]:
+    return [item.strip() for item in os.getenv(name, "").split(",") if item.strip()]
+
+
+def checkout_configuration_error() -> str | None:
+    if os.getenv("CHECKOUT_ENABLED", "false").lower() != "true":
+        return "checkout_disabled"
+    if os.getenv("ORDER_CREATION_ENABLED", "false").lower() != "true":
+        return "order_creation_disabled"
+    if os.getenv("PAYMENT_CAPTURE_ENABLED", "false").lower() != "true":
+        return "payment_capture_disabled"
+    if os.getenv("CUSTOMER_DATA_COLLECTION_ENABLED", "false").lower() != "true":
+        return "customer_data_collection_disabled"
+
+    mode = os.getenv("STRIPE_MODE", "test").lower()
+    secret = os.getenv("STRIPE_SECRET_KEY", "")
+    webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET", "")
+    if not secret or not webhook_secret:
+        return "stripe_credentials_missing"
+    if mode == "test" and not secret.startswith("sk_test_"):
+        return "stripe_test_key_required"
+    if mode == "live":
+        if not secret.startswith("sk_live_"):
+            return "stripe_live_key_required"
+        if os.getenv("ALLOW_LIVE_PAYMENTS", "false").lower() != "true":
+            return "live_payments_not_authorized"
+        if os.getenv("COMMERCE_LAUNCH_APPROVED", "false").lower() != "true":
+            return "commerce_launch_not_approved"
+    elif mode != "test":
+        return "invalid_stripe_mode"
+
+    origin = os.getenv("SHOP_PUBLIC_ORIGIN", "")
+    parsed = urlparse(origin)
+    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+        return "https_public_origin_required"
+    if not _csv("STRIPE_ALLOWED_SHIPPING_COUNTRIES"):
+        return "shipping_countries_not_configured"
+    rates = _csv("STRIPE_SHIPPING_RATE_IDS")
+    if not rates or any(not rate.startswith("shr_") for rate in rates):
+        return "stripe_shipping_rates_not_configured"
+    if os.getenv("STRIPE_AUTOMATIC_TAX_ENABLED", "false").lower() != "true":
+        return "stripe_automatic_tax_not_enabled"
+    return None
+
+
+def checkout_is_enabled() -> bool:
+    return checkout_configuration_error() is None
+
+
+def stripe_client_key() -> str:
+    if not checkout_is_enabled():
+        raise RuntimeError("Stripe checkout is not configured")
+    return os.environ["STRIPE_SECRET_KEY"]
+
+
+def create_checkout_session(*, order_id: str, order_number: str, currency: str,
+                             line_items: list[dict], idempotency_key: str):
+    origin = os.environ["SHOP_PUBLIC_ORIGIN"].rstrip("/")
+    return stripe.checkout.Session.create(
+        mode="payment",
+        line_items=line_items,
+        client_reference_id=order_id,
+        metadata={"order_id": order_id, "order_number": order_number},
+        success_url=f"{origin}/checkout/success?session_id={{CHECKOUT_SESSION_ID}}",
+        cancel_url=f"{origin}/checkout/cancel?order={order_number}",
+        billing_address_collection="required",
+        shipping_address_collection={"allowed_countries": _csv("STRIPE_ALLOWED_SHIPPING_COUNTRIES")},
+        shipping_options=[{"shipping_rate": rate} for rate in _csv("STRIPE_SHIPPING_RATE_IDS")],
+        automatic_tax={"enabled": True},
+        customer_creation="always",
+        expires_at=None,
+        api_key=stripe_client_key(),
+        idempotency_key=idempotency_key,
+    )
