@@ -175,6 +175,7 @@ def test_stripe_checkout_and_webhook_are_idempotent(client, monkeypatch):
     event = {
         "id": "evt_test_checkout_paid_001",
         "type": "checkout.session.completed",
+        "livemode": False,
         "data": {"object": {
             "id": "cs_test_123",
             "client_reference_id": order_id,
@@ -277,6 +278,7 @@ def test_stripe_checkout_releases_inventory_after_expired_session(client, monkey
     event = {
         "id": "evt_test_checkout_expired_001",
         "type": "checkout.session.expired",
+        "livemode": False,
         "data": {"object": {
             "id": "cs_test_expired",
             "client_reference_id": order_id,
@@ -297,4 +299,82 @@ def test_stripe_checkout_releases_inventory_after_expired_session(client, monkey
         product = db.get(Product, product_id)
         assert order.status == OrderStatus.cancelled
         assert product.stock_on_hand == 5
+        assert product.reserved_stock == 0
+
+
+def test_stripe_webhook_rejects_event_from_wrong_mode(client, monkeypatch):
+    _enable_stripe_test_mode(monkeypatch)
+    event = {
+        "id": "evt_wrong_mode",
+        "type": "customer.created",
+        "livemode": True,
+        "data": {"object": {"id": "cus_live", "object": "customer"}},
+    }
+    monkeypatch.setattr("app.main.stripe.Webhook.construct_event", lambda *args, **kwargs: event)
+    response = client.post(
+        "/api/webhooks/stripe",
+        content=b"{}",
+        headers={"host": "shop.zeaz.dev", "stripe-signature": "t=1,v1=test"},
+    )
+    assert response.status_code == 400
+    assert "mode does not match" in response.json()["detail"]
+
+
+def test_checkout_connection_timeout_keeps_reservation_and_accepts_late_payment(client, monkeypatch):
+    import stripe
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+    from app.models import Order, OrderStatus, Product
+
+    _enable_stripe_test_mode(monkeypatch)
+    product_id = _create_test_product(client)
+
+    def timeout(**kwargs):
+        raise stripe.APIConnectionError(message="simulated timeout")
+
+    monkeypatch.setattr("app.main.create_checkout_session", timeout)
+    response = client.post(
+        "/api/checkout/session",
+        json={"items": [{"product_id": product_id, "quantity": 1}]},
+        headers={"host": "shop.zeaz.dev", "idempotency-key": "checkout-timeout-test-0001"},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "checkout_outcome_unknown"
+
+    with Session(client.app.state.test_engine) as db:
+        order = db.scalar(select(Order))
+        order_id = order.id
+        assert order.status == OrderStatus.pending_payment
+        assert order.manual_review_required is True
+        assert db.get(Product, product_id).reserved_stock == 1
+
+    event = {
+        "id": "evt_late_payment_after_timeout",
+        "type": "checkout.session.completed",
+        "livemode": False,
+        "data": {"object": {
+            "id": "cs_test_after_timeout",
+            "client_reference_id": order_id,
+            "metadata": {"order_id": order_id},
+            "currency": "thb",
+            "amount_subtotal": 129900,
+            "amount_total": 139900,
+            "payment_status": "paid",
+            "payment_intent": "pi_test_after_timeout",
+        }},
+    }
+    monkeypatch.setattr("app.main.stripe.Webhook.construct_event", lambda *args, **kwargs: event)
+    delivered = client.post(
+        "/api/webhooks/stripe",
+        content=b"{}",
+        headers={"host": "shop.zeaz.dev", "stripe-signature": "t=1,v1=test"},
+    )
+    assert delivered.status_code == 200
+    with Session(client.app.state.test_engine) as db:
+        order = db.get(Order, order_id)
+        product = db.get(Product, product_id)
+        assert order.status == OrderStatus.paid
+        assert order.manual_review_required is True
+        assert order.stripe_checkout_session_id == "cs_test_after_timeout"
+        assert product.stock_on_hand == 4
         assert product.reserved_stock == 0
