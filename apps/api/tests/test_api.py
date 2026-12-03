@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.main import app
 from app.models import Base, Inventory, Product, ProductVariant, WebhookEvent
+from app.services.inventory import InsufficientInventory, reserve_inventory
 
 client = TestClient(app)
 
@@ -98,3 +99,42 @@ def test_readiness_fails_when_configured_redis_is_unavailable(monkeypatch) -> No
     response = client.get("/health/ready")
     assert response.status_code == 503
     assert response.json()["detail"] == "redis_not_ready"
+
+
+def test_inventory_reservation_is_atomic_and_respects_capacity() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        product = Product(slug="reserve-demo", name="Reserve Demo")
+        session.add(product)
+        session.flush()
+        variant = ProductVariant(product_id=product.id, sku="RES-1", name="Default", price_minor=0, currency="USD")
+        session.add(variant)
+        session.flush()
+        inventory = Inventory(product_variant_id=variant.id, on_hand=3, reserved=0, preorder_limit=2, preorder_allocated=0)
+        session.add(inventory)
+        session.flush()
+
+        assert reserve_inventory(session, variant.id, 2) == "stock"
+        assert reserve_inventory(session, variant.id, 2, allow_preorder=True) == "preorder"
+        try:
+            reserve_inventory(session, variant.id, 1, allow_preorder=True)
+            raise AssertionError("Reservation beyond stock and preorder limits must fail")
+        except InsufficientInventory:
+            pass
+        session.refresh(inventory)
+        assert inventory.reserved == 2
+        assert inventory.preorder_allocated == 2
+    engine.dispose()
+
+
+def test_inventory_reservation_rejects_nonpositive_quantity() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        try:
+            reserve_inventory(session, "missing", 0)
+            raise AssertionError("Zero quantity must be rejected")
+        except ValueError:
+            pass
+    engine.dispose()
