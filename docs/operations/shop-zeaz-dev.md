@@ -5,11 +5,12 @@
 ```text
 Internet -> Cloudflare DNS/TLS/WAF/Access -> existing Tunnel
   -> http://127.0.0.1:8088 (Nginx storefront + /admin)
-       -> /api/* -> FastAPI -> PostgreSQL 17 (private data network)
-                         -> Stripe HTTPS API (API-only egress network)
+       -> private app-ingress network -> FastAPI
+             -> private data network -> PostgreSQL 17
+             -> API-only egress network -> Stripe HTTPS API
 ```
 
-Only Nginx is published and binds to loopback. PostgreSQL and FastAPI have no host-published ports. The browser catalog is database-backed; admin product UI is at `/admin/`. The API has outbound connectivity only through its dedicated Docker egress network so it can reach Stripe; PostgreSQL and Nginx remain on the internal data network.
+Only Nginx is published and binds to loopback. PostgreSQL and FastAPI have no host-published ports. Nginx and FastAPI share a dedicated app-ingress bridge network; PostgreSQL is isolated on an internal data network shared only with FastAPI. FastAPI alone joins a separate egress network for Stripe HTTPS. The browser catalog is database-backed; admin product UI is at `/admin/`.
 
 ## Deploy
 
