@@ -7,12 +7,15 @@
 - Next.js demo storefront and product placeholder.
 - Loopback-only Docker Compose ports.
 - Non-root runtime users and basic container hardening.
+- SQLAlchemy models and Alembic migrations for catalog, orders, order-item snapshots, inventory, payments, refunds, webhooks, shipments, and audit events.
+- Conditional-update inventory/preorder reservation service with unit coverage.
+- PostgreSQL migration upgrade/downgrade/upgrade CI job.
 - Application CI workflow for API tests and frontend production build.
 
 ## Not implemented
 
 - Database integration or migrations.
-- Authentication, sessions, customer records, admin, cart, checkout, payment, refunds, shipping, inventory, or order persistence.
+- Authentication, sessions, customer records, admin, cart, checkout, payment/webhook processing, refunds, shipping workflows, and order APIs.
 - Production secrets, object storage, telemetry, backup/restore, deployment, or public ingress.
 
 ## Required local verification
