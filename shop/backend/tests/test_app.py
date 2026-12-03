@@ -466,3 +466,63 @@ def test_manual_review_order_cannot_be_fulfilled(client, monkeypatch):
         headers=admin,
     )
     assert blocked.status_code == 409
+
+
+def test_admin_refund_is_idempotent_and_bounded_by_paid_total(client, monkeypatch):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+    from app.models import Order, OrderStatus, StripeRefund
+
+    _enable_stripe_test_mode(monkeypatch)
+    product_id = _create_test_product(client)
+    monkeypatch.setattr(
+        "app.main.create_checkout_session",
+        lambda **kwargs: {"id": "cs_refund_001", "url": "https://checkout.stripe.com/c/pay/cs_refund_001"},
+    )
+    created = client.post(
+        "/api/checkout/session",
+        json={"items": [{"product_id": product_id, "quantity": 1}]},
+        headers={"host": "shop.zeaz.dev", "idempotency-key": "checkout-refund-order-0001"},
+    )
+    assert created.status_code == 201
+    with Session(client.app.state.test_engine) as db:
+        order = db.scalar(select(Order))
+        order_id = order.id
+    event = {
+        "id": "evt_refund_order_paid", "type": "checkout.session.completed", "livemode": False,
+        "data": {"object": {
+            "id": "cs_refund_001", "client_reference_id": order_id, "metadata": {"order_id": order_id},
+            "currency": "thb", "amount_subtotal": 129900, "amount_total": 129900,
+            "payment_status": "paid", "payment_intent": "pi_refund_001",
+        }},
+    }
+    monkeypatch.setattr("app.main.stripe.Webhook.construct_event", lambda *args, **kwargs: event)
+    assert client.post("/api/webhooks/stripe", content=b"{}", headers={"host": "shop.zeaz.dev", "stripe-signature": "t=1,v1=test"}).status_code == 200
+
+    calls = []
+    def fake_refund(**kwargs):
+        calls.append(kwargs)
+        return {"id": "re_test_001", "status": "succeeded"}
+    monkeypatch.setattr("app.main.create_stripe_refund", fake_refund)
+    headers = {"host": "shop.zeaz.dev", "x-shop-admin-key": "test-admin-secret", "idempotency-key": "refund-idempotency-000001"}
+    refunded = client.post(f"/api/admin/orders/{order_id}/refund", json={"amount_minor": 50000, "reason": "requested_by_customer"}, headers=headers)
+    duplicate = client.post(f"/api/admin/orders/{order_id}/refund", json={"amount_minor": 50000, "reason": "requested_by_customer"}, headers=headers)
+    assert refunded.status_code == 202
+    assert refunded.json()["status"] == "succeeded"
+    assert duplicate.status_code == 202
+    assert duplicate.json()["refund_id"] == refunded.json()["refund_id"]
+    assert len(calls) == 1
+    assert calls[0]["amount_minor"] == 50000
+    assert calls[0]["order_id"] == order_id
+
+    too_much = client.post(
+        f"/api/admin/orders/{order_id}/refund",
+        json={"amount_minor": 80000},
+        headers={**headers, "idempotency-key": "refund-idempotency-000002"},
+    )
+    assert too_much.status_code == 422
+    with Session(client.app.state.test_engine) as db:
+        order = db.get(Order, order_id)
+        assert order.refunded_minor == 50000
+        assert order.status == OrderStatus.paid
+        assert len(db.scalars(select(StripeRefund)).all()) == 1
