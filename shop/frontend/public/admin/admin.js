@@ -35,12 +35,56 @@
       status('connection', 'Connected • ' + products.length + ' product(s)');
     } catch (error) { status('connection', error.message); }
   }
+
+  function renderOrders(orders) {
+    const root = $('orders'); root.replaceChildren();
+    if (!orders.length) { root.textContent = 'No orders found.'; return; }
+    orders.forEach((order) => {
+      const card = document.createElement('article'); card.className = 'product';
+      const info = document.createElement('div');
+      const title = document.createElement('strong'); title.textContent = order.order_number + ' • ' + order.status.toUpperCase();
+      const meta = document.createElement('small');
+      meta.textContent = [order.customer_email || 'No customer email', (order.total_minor / 100).toFixed(2) + ' ' + order.currency, 'Refunded ' + (order.refunded_minor / 100).toFixed(2), order.manual_review_required ? 'MANUAL REVIEW REQUIRED' : ''].filter(Boolean).join(' • ');
+      const items = document.createElement('small');
+      items.textContent = order.items.map((item) => item.quantity + ' × ' + item.name + ' [' + item.sku + ']').join(', ');
+      info.append(title, meta, items);
+      const controls = document.createElement('div'); controls.className = 'order-controls';
+      const carrier = document.createElement('input'); carrier.placeholder = 'Carrier'; carrier.maxLength = 80; carrier.value = order.shipping_carrier || '';
+      const tracking = document.createElement('input'); tracking.placeholder = 'Tracking number'; tracking.maxLength = 120; tracking.value = order.tracking_number || '';
+      const processing = document.createElement('button'); processing.textContent = 'Mark processing'; processing.disabled = order.status !== 'paid' || order.manual_review_required;
+      processing.addEventListener('click', () => updateOrder(order.id, { status: 'processing' }));
+      const fulfilled = document.createElement('button'); fulfilled.textContent = 'Mark fulfilled'; fulfilled.disabled = !['paid', 'processing'].includes(order.status) || order.manual_review_required;
+      fulfilled.addEventListener('click', () => updateOrder(order.id, { status: 'fulfilled', shipping_carrier: carrier.value, tracking_number: tracking.value }));
+      const save = document.createElement('button'); save.className = 'secondary'; save.textContent = 'Save shipping details';
+      save.addEventListener('click', () => updateOrder(order.id, { shipping_carrier: carrier.value, tracking_number: tracking.value }));
+      controls.append(carrier, tracking, processing, fulfilled, save);
+      if (order.manual_review_required) {
+        const warning = document.createElement('small'); warning.textContent = 'Blocked from fulfillment until payment/inventory reconciliation is completed.'; warning.setAttribute('role', 'alert'); info.append(warning);
+      }
+      if (order.tracking_number) {
+        const shipped = document.createElement('small'); shipped.textContent = 'Tracking: ' + order.shipping_carrier + ' / ' + order.tracking_number; info.append(shipped);
+      }
+      card.append(info, controls); root.append(card);
+    });
+  }
+  async function refreshOrders() {
+    try { renderOrders(await request('/api/admin/orders?limit=100')); }
+    catch (error) { $('orders').textContent = error.message; }
+  }
+  async function updateOrder(id, payload) {
+    try {
+      await request('/api/admin/orders/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(payload) });
+      await refreshOrders();
+    } catch (error) { status('orders', error.message); }
+  }
+
   $('connect').addEventListener('click', async () => {
     apiKey = $('admin-key').value.trim();
-    try { await refresh(); $('admin-key').value = ''; status('connection', 'Connected. Key retained in page memory only.'); }
+    try { await refresh(); await refreshOrders(); $('admin-key').value = ''; status('connection', 'Connected. Key retained in page memory only.'); }
     catch (error) { apiKey = ''; status('connection', error.message); }
   });
   $('refresh').addEventListener('click', refresh);
+  $('refresh-orders').addEventListener('click', refreshOrders);
   $('reset').addEventListener('click', clearForm);
   $('product-form').addEventListener('submit', async (event) => {
     event.preventDefault();
