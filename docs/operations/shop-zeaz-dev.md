@@ -122,8 +122,8 @@ Back up PostgreSQL with consistent `pg_dump`, encrypt off-host, define RPO/RTO a
 
 | Gate | State |
 |---|---|
-| DB-backed catalog + admin API/UI | Implemented; CI verification required on current head |
-| Stripe Checkout Session creation | Implemented; Test Mode E2E pending |
+| DB-backed catalog + admin API/UI | Verified by backend and Compose smoke CI on current head |
+| Repository baseline, CodeQL and Dependency Review | Passed on current head |\n| Stripe Checkout Session creation | Implemented; Test Mode E2E pending |
 | Stripe signature verification + event dedupe | Implemented; Test Mode webhook E2E pending |
 | Idempotent order and inventory state transitions | Implemented; concurrency/load testing pending |
 | Refunds, disputes and reconciliation | Not implemented |
