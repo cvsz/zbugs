@@ -1,34 +1,25 @@
-# Shop.zeaz.dev Deployment Foundation
+# Shop.zeaz.dev Deployment and Operations
 
-## Current release mode
-
-The initial storefront is a **demo catalog only**. It has no database, authentication, customer accounts, order creation, payment provider, fulfillment integration, or customer-data collection. Product price, inventory, specifications, seller authority, product rights, and shipping terms are deliberately not fabricated. Do not enable checkout until the commercial and security launch gates are approved.
-
-## Runtime topology
+## Architecture
 
 ```text
-Browser
-  -> Cloudflare DNS / TLS / WAF
-  -> Cloudflare Tunnel (outbound connection)
-  -> http://127.0.0.1:8088 (Nginx storefront)
-       -> /api/* reverse proxy
-       -> api:8000 (FastAPI, private Docker network)
+Internet -> Cloudflare DNS/TLS/WAF/Access -> existing Tunnel
+  -> http://127.0.0.1:8088 (Nginx storefront + /admin)
+       -> /api/* -> FastAPI -> PostgreSQL 17 (private Docker network)
 ```
 
-Only the Nginx port is published, bound to loopback. The FastAPI service is reachable only on the internal Docker network. Do not publish port 8000 to the host or internet.
+Only Nginx is published and binds to loopback. PostgreSQL and FastAPI have no host-published ports. The browser catalog is database-backed; admin product UI is at `/admin/`.
 
-## Prerequisites
+## Deploy
 
-- Docker Engine and Docker Compose v2.
-- An existing Cloudflare Tunnel owned by the ZEAZDEV infrastructure account.
-- Authorization to add the `Shop.zeaz.dev` hostname to that tunnel.
-- A host with sufficient disk space, monitoring and backup capacity.
-
-## Configure and start
+Prerequisites: Docker Engine + Compose v2, persistent disk, existing ZEAZDEV Cloudflare Tunnel, and authorization to add the hostname.
 
 ```bash
 cp .env.shop.example .env.shop
-# Review .env.shop; keep every commerce safety flag false.
+# Generate two independent secrets; set POSTGRES_PASSWORD and SHOP_ADMIN_API_KEY separately.
+openssl rand -hex 32
+openssl rand -hex 32
+chmod 600 .env.shop
 docker compose --env-file .env.shop -f docker-compose.shop.yml config
 docker compose --env-file .env.shop -f docker-compose.shop.yml build
 docker compose --env-file .env.shop -f docker-compose.shop.yml up -d
@@ -36,52 +27,55 @@ docker compose --env-file .env.shop -f docker-compose.shop.yml ps
 curl --fail http://127.0.0.1:8088/healthz
 curl --fail http://127.0.0.1:8088/api/healthz
 curl --fail http://127.0.0.1:8088/api/catalog
+curl --fail http://127.0.0.1:8088/api/commerce/status
 ```
 
-Expected API mode: `demo_catalog`; `checkout_enabled` and `customer_data_collection_enabled` must both be `false`.
+API container runs `alembic upgrade head` before startup. PostgreSQL persists in `shop-postgres`. Keep `.env.shop` outside Git and back it up securely.
 
-## Cloudflare Tunnel route
+## Admin and product operations
 
-Add this hostname to the existing tunnel in Cloudflare Zero Trust:
+1. Generate unique secrets and keep `.env.shop` mode 0600.
+2. Configure Cloudflare Access self-hosted applications for `shop.zeaz.dev/admin*` and `shop.zeaz.dev/api/admin*`; allow only named ZEAZDEV operator identities. Verify Access enforcement from a logged-out browser before entering the API key.
+3. Open `https://shop.zeaz.dev/admin/`, enter `SHOP_ADMIN_API_KEY`, then create product drafts.
+4. Publish only after verifying seller authority, product rights, description, SKU, price, currency, stock, safety and applicable consumer terms. Prices use integer minor units (THB satang).
+5. Admin API uses `X-Shop-Admin-Key`; do not expose the key in tickets, logs or chat. The UI keeps it in page memory only.
 
-- Public hostname: `Shop.zeaz.dev`
-- Service type: HTTP
-- Service URL: `http://localhost:8088`
-- Path: leave empty
+Catalog starts empty by design. No product, price, stock or sales claim is fabricated.
 
-If the tunnel is managed by a local ingress configuration, add the hostname rule before the existing catch-all rule and preserve every sibling route. Do not create a second tunnel or replace shared DNS records. Let Cloudflare manage the tunnel DNS target; do not point the hostname directly at the origin IP. Verify that the Cloudflare certificate is active and that the origin remains loopback-only. Configure rate limiting at the Cloudflare edge (for example, an API path rule) rather than by Nginx source IP: requests arriving through a local Cloudflare Tunnel can share the same origin-side source address.
+## Commerce safety
 
-## Production hardening still required
+Checkout, order creation, payment capture and customer-data collection remain disabled. Order/order-item database foundations include product snapshots, but no public order endpoint or payment adapter exists. Do not enable flags manually. A real provider adapter, signed webhook verification, idempotency/replay controls, reconciliation/refunds, shipping and tax rules, privacy notice/legal basis, retention controls and E2E tests must be implemented and reviewed before launch.
 
-- Pin container images by digest and generate an SBOM/provenance record.
-- Add PostgreSQL schema/migrations, encrypted backups, restore drills and documented RPO/RTO before persistent commerce data exists.
-- Add authentication, MFA, RBAC and object-level authorization before admin or customer accounts.
-- Add privacy notice, consent/legal basis, retention/deletion workflow and PII-safe logs before collecting personal data.
-- Select an eligible payment provider; implement signed webhook verification, idempotency, replay protection, reconciliation and refund controls.
-- Implement inventory reservation/expiry and concurrency tests before accepting orders.
-- Verify seller legal identity, authority to sell, product IP/media rights, product safety/compliance, SKU, price/currency, stock/preorder cap, tax, shipping origin/rates, warranty and return policy.
-- Add staging, CI deployment approvals, monitoring/alerts, incident response, backup/restore and rollback drills.
-- Configure HSTS only after the production HTTPS path has been verified end to end.
+## Cloudflare Tunnel
 
-## Operational commands
+Add a published application route to the existing tunnel:
+- Hostname: `shop.zeaz.dev`
+- Service: HTTP
+- URL: `http://localhost:8088`
+
+Cloudflare maps the public hostname to a local service and creates the tunnel DNS record when adding the dashboard route. Preserve sibling hostnames and keep catch-all last for locally managed ingress. Configure edge rate limits for public API paths and Access for admin paths. Do not expose the origin IP or open port 8088 to LAN/WAN.
+
+## Verification and operations
 
 ```bash
-docker compose --env-file .env.shop -f docker-compose.shop.yml logs --tail=100 -f
+docker compose --env-file .env.shop -f docker-compose.shop.yml logs --tail=200 -f
+docker compose --env-file .env.shop -f docker-compose.shop.yml exec db pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+docker compose --env-file .env.shop -f docker-compose.shop.yml exec api alembic current
 docker compose --env-file .env.shop -f docker-compose.shop.yml restart
-docker compose --env-file .env.shop -f docker-compose.shop.yml down
 ```
 
-`down` stops and removes the demo containers/network. It does not remove persistent volumes because this demo stack defines none.
+Back up PostgreSQL with consistent `pg_dump`, encrypt off-host, define RPO/RTO and perform restore drills before order data. Monitor container health, disk, database connections, 5xx rate and Tunnel health. Maintain incident contact and rollback procedure.
 
 ## Release gates
 
-| Gate | Initial state | Evidence required |
-| --- | --- | --- |
-| Demo storefront build | Pending | Docker build and smoke tests |
-| Local API health | Pending | `/api/healthz` response |
-| Domain routing | Blocked | Cloudflare Tunnel hostname verification |
-| Seller/product authority | Blocked | Written authorization and verified product facts |
-| Payment and refunds | Not implemented | Provider eligibility, signed webhooks, reconciliation tests |
-| Customer data/privacy | Disabled | Legal/privacy review, data map and retention controls |
-| Inventory/fulfillment | Not implemented | Concurrency, reservation and shipping tests |
-| Production readiness | Blocked | All applicable security, operational and business gates verified |
+| Gate | State |
+|---|---|
+| DB-backed catalog + admin API/UI | Implemented in PR; CI pending |
+| PostgreSQL + Alembic migration | Implemented in PR; restore drill pending |
+| Storefront reads catalog API | Implemented in PR; browser E2E pending |
+| Cloudflare Tunnel / DNS / TLS | Not configured or verified |
+| Cloudflare Access admin policy | Documented; not configured or verified |
+| Seller/product facts and rights | Blocked on business evidence |
+| Payment provider + checkout | Not implemented; disabled |
+| Tax, shipping, returns, warranty, privacy | Blocked on business decisions/review |
+| Production deployment | Not performed |
