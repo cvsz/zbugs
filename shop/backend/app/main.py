@@ -391,6 +391,7 @@ def admin_create_refund(
     refund_record.stripe_refund_id = _get(result, "id")
     refund_record.status = _get(result, "status", "pending")
     if refund_record.status == "succeeded":
+        db.flush()
         order.refunded_minor = sum(
             item.amount_minor for item in db.scalars(
                 select(StripeRefund).where(StripeRefund.order_id == order.id, StripeRefund.status == "succeeded")
@@ -692,6 +693,7 @@ async def stripe_webhook(request: Request, db: Annotated[Session, Depends(get_db
             status = _get(refund_object, "status", "failed" if event_type == "refund.failed" else "pending")
             refund_record.status = str(status)
             if order and refund_record.status == "succeeded":
+                db.flush()
                 order.refunded_minor = sum(
                     item.amount_minor for item in db.scalars(
                         select(StripeRefund).where(StripeRefund.order_id == order.id, StripeRefund.status == "succeeded")
