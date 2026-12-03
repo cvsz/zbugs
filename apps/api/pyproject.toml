@@ -1,12 +1,16 @@
 [project]
 name = "zbugs-api"
 version = "0.1.0"
-description = "Read-only demo API for the ZEAZDEV commerce foundation"
+description = "Demo-only API and persistence foundation for ZEAZDEV commerce"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115,<1",
   "uvicorn[standard]>=0.34,<1",
   "pydantic-settings>=2.7,<3",
+  "SQLAlchemy>=2.0.36,<3",
+  "alembic>=1.14,<2",
+  "psycopg[binary]>=3.2,<4",
+  "redis>=5.2,<7",
 ]
 
 [project.optional-dependencies]
