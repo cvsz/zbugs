@@ -380,7 +380,7 @@ def create_checkout(
             line_items=stripe_lines,
             idempotency_key=f"zeaz-shop-{order.id}",
         )
-    except stripe.error.StripeError as exc:
+    except stripe.StripeError as exc:
         logger.error("Stripe Checkout creation failed: %s", type(exc).__name__)
         if order.status == OrderStatus.pending_payment:
             _release_reservation(db, order)
