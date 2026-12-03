@@ -54,7 +54,7 @@ Catalog starts empty by design. No product, price, stock or sales claim is fabri
 - `POST /api/webhooks/stripe` verifies the Stripe signature against the unmodified request body, deduplicates event IDs with a PostgreSQL primary key, and applies state transitions transactionally.
 - Paid events are reconciled against order ID, Checkout Session ID, currency and pre-shipping/tax subtotal. A mismatch is flagged for manual review; it is never fulfilled automatically.
 - Paid orders decrement reserved and on-hand inventory once. Failed/expired Checkout Sessions release reservations. A payment arriving after a terminal state is recorded as paid but flagged for manual review.
-- Checkout Sessions expire after 30 minutes. The Nginx ingress rate-limits session creation. Cloudflare edge rate limiting is still required.
+- Checkout Sessions expire after 35 minutes (with margin above Stripe's minimum expiry window). The Nginx ingress rate-limits session creation. Cloudflare edge rate limiting is still required.
 
 ### Stripe Dashboard setup (Test Mode first)
 
