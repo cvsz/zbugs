@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from urllib.parse import urlparse
 
@@ -12,6 +13,8 @@ def _csv(name: str) -> list[str]:
 
 
 def checkout_configuration_error() -> str | None:
+    if os.getenv("PAYMENT_PROVIDER", "disabled").lower() != "stripe":
+        return "stripe_not_selected"
     if os.getenv("CHECKOUT_ENABLED", "false").lower() != "true":
         return "checkout_disabled"
     if os.getenv("ORDER_CREATION_ENABLED", "false").lower() != "true":
@@ -26,6 +29,8 @@ def checkout_configuration_error() -> str | None:
     webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET", "")
     if not secret or not webhook_secret:
         return "stripe_credentials_missing"
+    if not webhook_secret.startswith("whsec_"):
+        return "invalid_stripe_webhook_secret"
     if mode == "test" and not secret.startswith("sk_test_"):
         return "stripe_test_key_required"
     if mode == "live":
@@ -40,10 +45,13 @@ def checkout_configuration_error() -> str | None:
 
     origin = os.getenv("SHOP_PUBLIC_ORIGIN", "")
     parsed = urlparse(origin)
-    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
         return "https_public_origin_required"
-    if not _csv("STRIPE_ALLOWED_SHIPPING_COUNTRIES"):
+    countries = _csv("STRIPE_ALLOWED_SHIPPING_COUNTRIES")
+    if not countries:
         return "shipping_countries_not_configured"
+    if any(not re.fullmatch(r"[A-Z]{2}", country) for country in countries):
+        return "invalid_shipping_country_code"
     rates = _csv("STRIPE_SHIPPING_RATE_IDS")
     if not rates or any(not rate.startswith("shr_") for rate in rates):
         return "stripe_shipping_rates_not_configured"
