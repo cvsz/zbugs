@@ -212,18 +212,45 @@ def test_stripe_checkout_and_webhook_are_idempotent(client, monkeypatch):
 
 
 def test_stripe_webhook_rejects_invalid_signature(client, monkeypatch):
+    import json
     _enable_stripe_test_mode(monkeypatch)
-
-    def reject_signature(*args, **kwargs):
-        raise ValueError("invalid signature")
-
-    monkeypatch.setattr("app.main.stripe.Webhook.construct_event", reject_signature)
+    body = json.dumps({
+        "id": "evt_invalid_signature",
+        "object": "event",
+        "type": "customer.created",
+        "data": {"object": {"id": "cus_test", "object": "customer"}},
+    }, separators=(",", ":"))
     response = client.post(
         "/api/webhooks/stripe",
-        content=b'{"id":"evt_invalid","type":"checkout.session.completed"}',
-        headers={"host": "shop.zeaz.dev", "stripe-signature": "invalid"},
+        content=body.encode(),
+        headers={"host": "shop.zeaz.dev", "stripe-signature": "t=1,v1=invalid"},
     )
     assert response.status_code == 400
+
+
+def test_stripe_webhook_verifies_real_signature_on_raw_body(client, monkeypatch):
+    import json
+    import stripe
+
+    _enable_stripe_test_mode(monkeypatch)
+    body = json.dumps({
+        "id": "evt_signed_test_001",
+        "object": "event",
+        "type": "customer.created",
+        "created": 1760000000,
+        "livemode": False,
+        "pending_webhooks": 1,
+        "request": None,
+        "data": {"object": {"id": "cus_test", "object": "customer"}},
+    }, separators=(",", ":"))
+    signature = stripe.WebhookSignature.generate_signature_header(body, "whsec_unit_test_secret")
+    response = client.post(
+        "/api/webhooks/stripe",
+        content=body.encode(),
+        headers={"host": "shop.zeaz.dev", "stripe-signature": signature},
+    )
+    assert response.status_code == 200
+    assert response.json()["received"] is True
 
 
 def test_stripe_checkout_releases_inventory_after_expired_session(client, monkeypatch):
