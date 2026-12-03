@@ -2,7 +2,7 @@
 
 An independent, security-first commerce platform for the Stompy Bugs product concept. This repository captures the product requirements, commerce rules, architecture, security controls, and delivery plan discussed for ZEAZDEV.
 
-> **Current state: discovery and documentation foundation.** This repository is not a functioning storefront, payment system, fulfillment service, or production deployment. Real commerce remains disabled until seller authority, product rights, pricing, payment eligibility, shipping, inventory, and applicable product-safety requirements are verified.
+> **Current state: demo application foundation.** A minimal Next.js storefront and FastAPI read-only catalog/health API now exist on a feature branch. This is not a complete commerce platform or production deployment. Real commerce remains disabled until seller authority, product rights, pricing, payment eligibility, shipping, inventory, and applicable product-safety requirements are verified.
 
 ## Product scope
 
@@ -27,7 +27,7 @@ The implementation must not depend on Shopify at runtime. Reproduce only the gen
 - Edge: Cloudflare for DNS/CDN/WAF/TLS under the designated infrastructure owner's control.
 - Quality: Pytest, Playwright, GitHub Actions, CodeQL, dependency review.
 
-These are proposed defaults, not evidence that the application stack has been implemented.
+Implemented in the current demo branch: Next.js storefront, FastAPI health/catalog API, SQLAlchemy data models, an Alembic initial migration, and a loopback-only Docker Compose stack with PostgreSQL and Redis. The API currently checks database/Redis readiness; catalog responses remain static and non-purchasable. An atomic stock/preorder reservation service is implemented at the domain layer but is not exposed through an order API. Authentication, admin, cart, checkout, payment/webhook processing, refunds, fulfillment workflows, background jobs, and production operations remain unimplemented.
 
 ## Repository map
 
@@ -58,6 +58,10 @@ Unknown and must not be fabricated: seller legal identity and jurisdiction, auth
 - Enforce server-side authorization, tenant/object ownership, webhook idempotency, inventory concurrency controls, and immutable order-item snapshots.
 - Keep payment state separate from fulfillment state.
 - Do not claim production readiness from documentation or green template CI alone.
+
+## Demo application
+
+See [demo runtime instructions](docs/operations/demo-runtime.md) for local startup. The demo listing is intentionally non-purchasable and exposes no customer-data or payment endpoints. Application foundation details and verification gaps are tracked in [application foundation verification](docs/verification/application-foundation.md).
 
 ## Getting started
 

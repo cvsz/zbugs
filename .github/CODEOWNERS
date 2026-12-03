@@ -1,13 +1,8 @@
-# Replace or extend ownership rules for generated repositories.
-* @cvsz
+# All changes require an independent review from policedbc.
+* @policedbc
 
-/.github/ @cvsz
-/SECURITY.md @cvsz
-/AGENTS.md @cvsz
-/CLAUDE.md @cvsz
-/OPENCODE.md @cvsz
-/ZEAZ-INTRODUCTION.md @cvsz
-/ecc-install.json @cvsz
-/skills/ @cvsz
-/components.d/ @cvsz
-/plugins.d/ @cvsz
+# Sensitive governance and workflow files have the same independent owner.
+/.github/ @policedbc
+/AGENTS.md @policedbc
+/SECURITY.md @policedbc
+/LICENSE @policedbc
