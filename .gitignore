@@ -47,3 +47,9 @@ logs/
 # Local runtime data
 .tmp/
 tmp/
+
+# ZEAZ Shop local secrets and runtime state
+.env.shop
+shop.db
+shop/backend/shop.db
+shop/backend/ci-migration.db
