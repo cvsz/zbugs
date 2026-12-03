@@ -272,9 +272,16 @@ def _apply_checkout_session(db: Session, event_type: str, session_object) -> Non
     if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
         payment_status = _get(session_object, "payment_status")
         amount_total = _get(session_object, "amount_total")
-        if payment_status == "paid" and isinstance(amount_total, int) and order.subtotal_minor <= amount_total <= 2_147_483_647:
-            order.total_minor = amount_total
-            _mark_paid(db, order, session_object)
+        if payment_status == "paid":
+            if isinstance(amount_total, int) and order.subtotal_minor <= amount_total <= 2_147_483_647:
+                order.total_minor = amount_total
+                _mark_paid(db, order, session_object)
+            else:
+                order.status = OrderStatus.paid
+                order.paid_at = datetime.now(timezone.utc)
+                order.stripe_payment_intent_id = _get(session_object, "payment_intent")
+                order.manual_review_required = True
+                logger.error("Paid Checkout amount outside supported range for order_id=%s", order.id)
         elif event_type == "checkout.session.async_payment_succeeded":
             order.manual_review_required = True
             logger.error("Async success event not marked paid by Stripe for order_id=%s", order.id)
