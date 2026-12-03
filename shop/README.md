@@ -6,6 +6,7 @@ Storefront and commerce foundation for `https://shop.zeaz.dev`.
 - Thai/English storefront reads published products from the API.
 - Product admin UI at `/admin/`; API requires `X-Shop-Admin-Key`.
 - FastAPI + SQLAlchemy + PostgreSQL 17 + Alembic migrations.
+- Stripe selected as payment provider; pinned Stripe Python SDK and test-mode configuration are included.
 - Docker Compose private database/API network; only Nginx binds to loopback.
 - Health endpoints and CI migration/build/container smoke tests.
 
@@ -21,6 +22,6 @@ Open `http://127.0.0.1:8088` for the storefront and `/admin/` for product operat
 The catalog starts empty. Add verified product facts through admin, then publish only after commercial/legal checks. Prices are integer minor units.
 
 ## Hard launch gates
-Checkout, order creation, payment capture and customer personal-data collection are disabled. No payment gateway, webhook, tax/shipping calculation, customer account or fulfillment integration is present. Order tables are foundational only. Do not enable checkout by changing environment variables.
+Checkout, order creation, payment capture and customer personal-data collection remain disabled. Stripe checkout sessions, signed webhook handling, inventory reservation, refund/reconciliation, tax/shipping, customer accounts and fulfillment are not implemented. Order tables are foundations only. Do not enable checkout by changing environment variables.
 
 See [deployment and operations](../docs/operations/shop-zeaz-dev.md). This is not a production release until CI, independent review, domain routing, access policy, business evidence, payment and privacy gates are verified.
