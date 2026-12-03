@@ -25,16 +25,16 @@ def checkout_configuration_error() -> str | None:
         return "customer_data_collection_disabled"
 
     mode = os.getenv("STRIPE_MODE", "test").lower()
-    secret = os.getenv("STRIPE_SECRET_KEY", "")
+    configured_value = os.getenv("STRIPE_SECRET_KEY", "")
     webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET", "")
-    if not secret or not webhook_secret:
+    if not configured_value or not webhook_secret:
         return "stripe_credentials_missing"
     if not webhook_secret.startswith("whsec_"):
         return "invalid_stripe_webhook_secret"
-    if mode == "test" and not secret.startswith(("sk_" + "test_")):
+    if mode == "test" and not configured_value.startswith(("sk_" + "test_")):
         return "stripe_test_key_required"
     if mode == "live":
-        if not secret.startswith(("sk_" + "live_")):
+        if not configured_value.startswith(("sk_" + "live_")):
             return "stripe_live_key_required"
         if os.getenv("ALLOW_LIVE_PAYMENTS", "false").lower() != "true":
             return "live_payments_not_authorized"
@@ -70,6 +70,10 @@ def stripe_client_key() -> str:
     return os.environ["STRIPE_SECRET_KEY"]
 
 
+def _stripe_request_options(idempotency_key: str) -> dict:
+    return {"api_key": stripe_client_key(), "idempotency_key": idempotency_key}
+
+
 def create_checkout_session(*, order_id: str, order_number: str,
                              line_items: list[dict], idempotency_key: str):
     origin = os.environ["SHOP_PUBLIC_ORIGIN"].rstrip("/")
@@ -86,6 +90,5 @@ def create_checkout_session(*, order_id: str, order_number: str,
         automatic_tax={"enabled": True},
         customer_creation="always",
         expires_at=int(time.time()) + 2100,
-        api_key=stripe_client_key(),
-        idempotency_key=idempotency_key,
+        **_stripe_request_options(idempotency_key),
     )
