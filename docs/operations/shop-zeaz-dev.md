@@ -49,7 +49,7 @@ Add this hostname to the existing tunnel in Cloudflare Zero Trust:
 - Service URL: `http://localhost:8088`
 - Path: leave empty
 
-If the tunnel is managed by a local ingress configuration, add the hostname rule before the existing catch-all rule and preserve every sibling route. Do not create a second tunnel or replace shared DNS records. Let Cloudflare manage the tunnel DNS target; do not point the hostname directly at the origin IP. Verify that the Cloudflare certificate is active and that the origin remains loopback-only.
+If the tunnel is managed by a local ingress configuration, add the hostname rule before the existing catch-all rule and preserve every sibling route. Do not create a second tunnel or replace shared DNS records. Let Cloudflare manage the tunnel DNS target; do not point the hostname directly at the origin IP. Verify that the Cloudflare certificate is active and that the origin remains loopback-only. Configure rate limiting at the Cloudflare edge (for example, an API path rule) rather than by Nginx source IP: requests arriving through a local Cloudflare Tunnel can share the same origin-side source address.
 
 ## Production hardening still required
 
