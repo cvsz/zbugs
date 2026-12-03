@@ -39,6 +39,7 @@ jobs:
           cache: pip
           cache-dependency-path: shop/backend/requirements-dev.txt
       - run: pip install -r requirements-dev.txt
+      - run: DATABASE_URL=sqlite:///./ci-migration.db alembic upgrade head
       - run: PYTHONPATH=. pytest -q
 
   compose-config:
@@ -47,3 +48,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Compose configuration
         run: docker compose --env-file .env.shop.example -f docker-compose.shop.yml config --quiet
+      - name: Build storefront and API images
+        run: docker compose --env-file .env.shop.example -f docker-compose.shop.yml build
+      - name: Run container smoke tests
+        run: |
+          docker compose --env-file .env.shop.example -f docker-compose.shop.yml up -d
+          trap 'docker compose --env-file .env.shop.example -f docker-compose.shop.yml down -v' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail http://127.0.0.1:8088/healthz && curl --fail http://127.0.0.1:8088/api/healthz; then break; fi
+            sleep 2
+          done
+          curl --fail http://127.0.0.1:8088/api/catalog
+          curl --fail http://127.0.0.1:8088/api/commerce/status
