@@ -68,6 +68,8 @@ Catalog starts empty by design. No product, price, stock or sales claim is fabri
    - `checkout.session.async_payment_succeeded`
    - `checkout.session.async_payment_failed`
    - `checkout.session.expired`
+   - `refund.updated`
+   - `refund.failed`
 6. Store the Test Mode secret key in `STRIPE_SECRET_KEY` and the endpoint signing secret in `STRIPE_WEBHOOK_SECRET`. Both must remain server-side. Never put them in Git, frontend JavaScript, tickets or chat.
 7. After shipping rates, tax, privacy notice, seller authority and customer support process are verified, set the four checkout flags to `true` in the server's private `.env.shop` for Test Mode only. Restart the API and confirm `/api/commerce/status` reports checkout enabled.
 8. Use Stripe test cards and the Stripe CLI to test successful payment, decline, expired session, duplicate webhook delivery and replay. Confirm one paid order, one inventory decrement, and no double processing.
@@ -83,7 +85,7 @@ Use the signing secret printed by the Stripe CLI only in the local Test Mode env
 
 ### Important limitations / manual operations
 
-- Refund creation, partial refunds, disputes, chargebacks, fulfillment, shipment tracking, order status administration and automated reconciliation are not implemented. Do not ship goods solely from the success redirect; only verified webhook payment state is authoritative.
+- Admin order operations and carrier/tracking updates are implemented. Stripe full/partial refund requests are supported with idempotency and webhook reconciliation. Disputes/chargebacks and automated payment reconciliation are not implemented. Do not ship goods solely from the success redirect; only verified webhook payment state is authoritative.
 - Orders that have a payment/inventory mismatch are marked `manual_review_required`; an operator must reconcile them in Stripe and the database before fulfillment. No automatic fulfillment worker exists.
 - If Stripe API creation returns a definite error, the pending order is cancelled and its inventory reservation released. If a network failure occurs after Stripe created a session but before the response was received, reconcile the order in Stripe before retrying with a new idempotency key.
 - Customer email and shipping address are stored on the order after a signed webhook. A privacy notice, retention period, deletion process, access audit and lawful basis must be approved before enabling customer-data collection.
@@ -134,3 +136,22 @@ Back up PostgreSQL with consistent `pg_dump`, encrypt off-host, define RPO/RTO a
 | Cloudflare Tunnel / DNS / TLS | Not configured or verified |
 | Cloudflare Access admin policy | Documented; not configured or verified |
 | Production deployment | Not performed |
+
+
+## Order operations and fulfillment
+
+The admin API exposes:
+- `GET /api/admin/orders?limit=100` for recent orders (optional status filter).
+- `GET /api/admin/orders/{order_id}` for order details and audit history.
+- `PATCH /api/admin/orders/{order_id}` for guarded processing/fulfillment transitions and carrier/tracking updates.
+
+Only paid orders can move to processing. Fulfillment requires a carrier and tracking number. Orders flagged for payment/inventory reconciliation cannot be fulfilled through this API. Every accepted operation writes an order audit event. The current shared admin API key does not provide individual operator identity or fine-grained RBAC; keep the admin paths behind Cloudflare Access and restrict access to named operators.
+
+Migration `0004_order_operations` adds shipment metadata, refund accounting placeholder and order audit events. Refund execution, partial refunds, disputes and automated reconciliation are not implemented by this migration.
+
+
+### Refund operations
+
+The admin endpoint `POST /api/admin/orders/{order_id}/refund` accepts an optional `amount_minor` and a Stripe-supported reason. It requires a unique `Idempotency-Key`, checks the remaining paid balance including pending refunds, stores the refund attempt before contacting Stripe, and uses a stable Stripe idempotency key. Ambiguous provider failures remain pending and flag the order for manual review. Stripe `refund.updated` and `refund.failed` webhook events update the durable refund record and cumulative refunded amount. Inventory is not automatically restocked after a refund; returned goods must be inspected and restocked through a separately controlled process.
+
+Subscribe the Stripe webhook endpoint to `refund.updated` and `refund.failed` in addition to Checkout Session events. Refunds are real financial actions against the configured Stripe account; restrict the admin UI/API with Cloudflare Access and grant refund authority only to authorized operators. Refund execution has unit coverage but has not yet been verified against a real Stripe Test Mode account.
