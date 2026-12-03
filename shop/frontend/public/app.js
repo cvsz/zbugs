@@ -3,6 +3,7 @@
   const $ = (selector) => document.querySelector(selector);
   const backdrop = $('#drawer-backdrop');
   const cartContent = $('#cart-content');
+  const checkoutButton = $('.checkout-disabled');
 
   function tr(th, en) { return state.language === 'th' ? th : en; }
 
@@ -60,6 +61,7 @@
   function renderCart() {
     $('#cart-count').textContent = String([...state.items.values()].reduce((sum, item) => sum + item.quantity, 0));
     cartContent.replaceChildren();
+    checkoutButton.disabled = !state.checkoutEnabled || state.items.size === 0;
     if (state.items.size === 0) {
       const empty = document.createElement('p');
       empty.textContent = tr('ยังไม่มีสินค้าในรายการ', 'Your list is empty.');
@@ -111,7 +113,6 @@
       button.textContent = tr('✓ เพิ่มแล้วในรายการสนใจ', '✓ ADDED TO INTEREST LIST');
     }
   });
-  const checkoutButton = $('.checkout-disabled');
   checkoutButton.addEventListener('click', async () => {
     if (checkoutButton.disabled || state.items.size === 0) return;
     checkoutButton.disabled = true;
@@ -164,7 +165,8 @@
   fetch('/api/commerce/status')
     .then((response) => response.json())
     .then((status) => {
-      checkoutButton.disabled = status.checkout_enabled !== true || status.order_creation_enabled !== true;
+      state.checkoutEnabled = status.checkout_enabled === true && status.order_creation_enabled === true;
+      checkoutButton.disabled = !state.checkoutEnabled || state.items.size === 0;
       checkoutButton.querySelector('span').textContent = checkoutButton.disabled
         ? tr('ยังไม่เปิดรับคำสั่งซื้อ', 'CHECKOUT NOT AVAILABLE')
         : tr('ไปชำระเงินอย่างปลอดภัย', 'PROCEED TO SECURE CHECKOUT');
