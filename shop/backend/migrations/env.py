@@ -5,7 +5,7 @@ from app import models  # noqa: F401
 import os
 
 config = context.config
-config.set_main_option("sqlalchemy.url", os.getenv("DATABASE_URL", config.get_main_option("sqlalchemy.url")))
+config.set_main_option("sqlalchemy.url", os.getenv("DATABASE_URL", config.get_main_option("sqlalchemy.url")).replace("%", "%%"))
 target_metadata = Base.metadata
 
 
