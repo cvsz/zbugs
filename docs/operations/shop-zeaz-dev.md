@@ -42,9 +42,29 @@ API container runs `alembic upgrade head` before startup. PostgreSQL persists in
 
 Catalog starts empty by design. No product, price, stock or sales claim is fabricated.
 
+## Stripe payment provider
+
+Stripe is the selected provider. The Stripe Python SDK is included in the backend runtime, and Compose passes the server-side configuration to the API container. The integration remains fail-closed: checkout, order creation, capture and customer-data collection are forced off in Compose.
+
+1. Create/verify the ZEAZDEV business account in Stripe Thailand and complete Stripe's business verification.
+2. Use Stripe test mode first. Put only the test secret key in `STRIPE_SECRET_KEY`; keep the webhook signing secret in `STRIPE_WEBHOOK_SECRET`. Never place secret keys in frontend assets, Git, issue comments, or chat.
+3. Keep `STRIPE_MODE=test`. Do not enable live keys or checkout until the order lifecycle, signed webhook, idempotency, refund/reconciliation, tax/shipping, privacy and E2E gates are complete.
+4. The planned hosted payment flow uses Stripe Checkout Sessions. The backend must derive line items and amounts from locked database product snapshots, not client-supplied prices. Use idempotency keys for session creation.
+5. Webhooks must verify the Stripe signature against the unmodified raw request body. Persist Stripe event IDs under a unique constraint and process duplicate/retried deliveries idempotently. Only verified successful payment events may transition an order to paid; the success redirect is not proof of payment.
+6. Subscribe only to required events, including `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed`. Implement refund/dispute handling before fulfillment is enabled.
+
+Stripe supports Thai businesses. Thailand accounts can accept payments in multiple currencies but payouts settle in THB. Stripe's Thailand payment-method guidance lists Visa/Mastercard, eligible debit cards, Google Pay/Apple Pay subject to local availability, and PromptPay in THB; exact availability depends on account and transaction eligibility. Do not hardcode `payment_method_types`; Stripe's dynamic payment methods should determine eligible methods.
+
+Official references:
+- [Stripe Checkout Sessions and fulfillment](https://docs.stripe.com/payments/checkout)
+- [Stripe webhook signature verification](https://docs.stripe.com/webhooks)
+- [Stripe global availability](https://stripe.com/global)
+- [Thailand supported payment methods and currencies](https://support.stripe.com/questions/supported-payment-methods-currencies-and-businesses-for-stripe-accounts-in-thailand?locale=en-GB)
+- [Thailand account verification requirements](https://support.stripe.com/questions/what-information-is-required-to-open-a-stripe-account-in-thailand?locale=en-GB)
+
 ## Commerce safety
 
-Checkout, order creation, payment capture and customer-data collection remain disabled. Order/order-item database foundations include product snapshots, but no public order endpoint or payment adapter exists. Do not enable flags manually. A real provider adapter, signed webhook verification, idempotency/replay controls, reconciliation/refunds, shipping and tax rules, privacy notice/legal basis, retention controls and E2E tests must be implemented and reviewed before launch.
+The Stripe provider selection and SDK dependency are in place, but a payment adapter, public checkout/order endpoint, signed webhook handler, inventory reservation, refund/reconciliation and fulfillment workflow are not implemented yet. Do not enable flags manually. Seller authority, product rights, product facts, tax/shipping rules, privacy notice/legal basis and retention controls must be verified before collecting customer data or accepting orders.
 
 ## Cloudflare Tunnel
 
@@ -70,12 +90,13 @@ Back up PostgreSQL with consistent `pg_dump`, encrypt off-host, define RPO/RTO a
 
 | Gate | State |
 |---|---|
-| DB-backed catalog + admin API/UI | Implemented in PR; CI pending |
+| DB-backed catalog + admin API/UI | Implemented in PR; CI remediation in progress |
 | PostgreSQL + Alembic migration | Implemented in PR; restore drill pending |
 | Storefront reads catalog API | Implemented in PR; browser E2E pending |
+| Stripe provider selection + SDK | Implemented; payment adapter pending |
+| Stripe checkout + signed webhooks | Not implemented; disabled |
 | Cloudflare Tunnel / DNS / TLS | Not configured or verified |
 | Cloudflare Access admin policy | Documented; not configured or verified |
 | Seller/product facts and rights | Blocked on business evidence |
-| Payment provider + checkout | Not implemented; disabled |
 | Tax, shipping, returns, warranty, privacy | Blocked on business decisions/review |
 | Production deployment | Not performed |
