@@ -1,59 +1,35 @@
-# About cvsz
+# About zBugs
 
-`cvsz` is a builder focused on AI-first software, developer platforms, automation, infrastructure, and production-oriented systems.
+zBugs is a ZEAZDEV project to design and build an independent direct-to-consumer commerce platform for the Stompy Bugs product concept.
 
-## Focus areas
+## Mission
 
-- AI coding tools and autonomous/agentic systems
-- AI application platforms and model/API integrations
-- developer platforms, APIs, SDKs, and internal tooling
-- platform engineering, infrastructure automation, CI/CD, and DevOps
-- security-aware architecture and repository hardening
-- workflow automation, bots, social, and commerce integrations
-- payment, wallet, ledger, and financial-system architecture
-- media, streaming, multimodal, speech, image, OCR, and search systems
-- gaming and interactive application infrastructure
-- OpenAPI tooling and service integration
+Deliver a secure, maintainable commerce system spanning storefront, cart, checkout, orders, preorders, payments, fulfillment, customer support, and administration—without requiring Shopify as a runtime dependency.
 
-## Engineering philosophy
+## Project principles
 
-Projects should aim to be:
+- Security and privacy by design.
+- Evidence-based product and commercial claims.
+- No live transactions until seller authority and operational prerequisites are verified.
+- Modular monolith first; avoid premature microservices.
+- Idempotent payment/refund/webhook processing.
+- Strict inventory reservation and oversell prevention.
+- Separate payment and fulfillment state machines.
+- Auditable administrative actions and least-privilege access.
+- Reproducible tests, deployment, backup, restore, and rollback.
 
-- secure by default
-- automation-first
-- modular and reusable
-- easy to operate
-- observable
-- testable
-- documented
-- evidence-driven
-- friendly to incremental improvement
+## Maintainer
 
-Security/quality failures should be fixed rather than bypassed. CI, infrastructure, documentation, recovery, repository controls, and operational readiness are treated as part of product engineering.
+- Repository owner: [cvsz](https://github.com/cvsz)
+- Independent reviewer: [policedbc](https://github.com/policedbc) (review role; not a repository owner)
 
-## ztemplate direction
+## Non-goals
 
-The template is intended to give new repositories disciplined foundations from the first commit:
+- Copying Shopify or another vendor's proprietary implementation.
+- Reusing third-party branding, product photography, video, or marketing copy without permission.
+- Inventing product specifications, reviews, price, stock, certifications, or shipping promises.
+- Activating payment capture or production customer data before the required legal, security, and operational gates pass.
 
-- governance and ownership
-- security policy
-- protected change flow
-- CI/security automation
-- dependency maintenance
-- release/recovery guidance
-- architecture documentation
-- AI-agent operating contracts
-- evidence-state semantics
-- repository administration verification
-- safe rollout guidance for existing projects
+## Current status
 
-The template itself does not claim that generated applications are production ready. Application readiness remains evidence-based and stack/environment specific.
-
-## GitHub
-
-- Handle: `cvsz`
-- Repository namespace: `github.com/cvsz`
-
----
-
-This profile intentionally contains public-safe technical/project information only. Credentials, private account data, personal secrets, and sensitive identity information must not be added to a public repository template.
+Documentation and requirements foundation. No production storefront, payment integration, fulfillment integration, or deployment is verified.
