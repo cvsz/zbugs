@@ -1,0 +1,49 @@
+name: Shop Runtime CI
+
+on:
+  pull_request:
+    paths:
+      - 'shop/**'
+      - 'docker-compose.shop.yml'
+      - '.env.shop.example'
+      - 'docs/operations/shop-zeaz-dev.md'
+      - '.github/workflows/shop-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'shop/**'
+      - 'docker-compose.shop.yml'
+      - '.env.shop.example'
+      - 'docs/operations/shop-zeaz-dev.md'
+      - '.github/workflows/shop-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shop-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: shop/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: shop/backend/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: PYTHONPATH=. pytest -q
+
+  compose-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose --env-file .env.shop.example -f docker-compose.shop.yml config --quiet

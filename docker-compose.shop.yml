@@ -1,0 +1,60 @@
+name: zeaz-shop
+services:
+  api:
+    build:
+      context: ./shop/backend
+    image: zeaz-shop-api:local
+    environment:
+      APP_ENV: ${APP_ENV:-demo}
+      SHOP_ALLOWED_HOSTS: ${SHOP_ALLOWED_HOSTS:-localhost,127.0.0.1,shop.zeaz.dev}
+    expose:
+      - "8000"
+    networks:
+      - shop-internal
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/healthz', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  storefront:
+    build:
+      context: ./shop/frontend
+    image: zeaz-shop-storefront:local
+    ports:
+      - "127.0.0.1:${SHOP_BIND_PORT:-8088}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - shop-internal
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+      - /var/cache/nginx:size=16m
+      - /var/run:size=1m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+networks:
+  shop-internal:
+    driver: bridge
+    internal: true
