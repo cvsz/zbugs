@@ -143,7 +143,7 @@ def admin_update_product(
     payload: ProductCreate,
     db: Annotated[Session, Depends(get_db)],
 ):
-    product = db.get(Product, product_id)
+    product = db.scalar(select(Product).where(Product.id == product_id).with_for_update())
     if product is None:
         raise HTTPException(status_code=404, detail="Product not found")
     if payload.published and (payload.price_minor is None or payload.currency is None):
@@ -171,8 +171,15 @@ def _get(value, key, default=None):
 
 
 def _release_reservation(db: Session, order: Order) -> None:
+    product_ids = sorted({item.product_id for item in order.items})
+    products = {
+        product.id: product
+        for product in db.scalars(
+            select(Product).where(Product.id.in_(product_ids)).order_by(Product.id).with_for_update()
+        ).all()
+    }
     for item in order.items:
-        product = db.get(Product, item.product_id)
+        product = products.get(item.product_id)
         if product is not None:
             product.reserved_stock = max(0, product.reserved_stock - item.quantity)
 
@@ -181,7 +188,14 @@ def _mark_paid(db: Session, order: Order, session_object) -> None:
     if order.status == OrderStatus.paid:
         return
     if order.status == OrderStatus.pending_payment:
-        products = [(db.get(Product, item.product_id), item) for item in order.items]
+        product_ids = sorted({item.product_id for item in order.items})
+        products_by_id = {
+            product.id: product
+            for product in db.scalars(
+                select(Product).where(Product.id.in_(product_ids)).order_by(Product.id).with_for_update()
+            ).all()
+        }
+        products = [(products_by_id.get(item.product_id), item) for item in order.items]
         inventory_valid = all(
             product is not None
             and product.reserved_stock >= item.quantity
