@@ -690,8 +690,15 @@ async def stripe_webhook(request: Request, db: Annotated[Session, Depends(get_db
                 logger.error("Unmatched Stripe refund webhook for order_id=%s", order.id)
         else:
             order = db.scalar(select(Order).where(Order.id == refund_record.order_id).with_for_update())
-            status = _get(refund_object, "status", "failed" if event_type == "refund.failed" else "pending")
-            refund_record.status = str(status)
+            refund_amount = _get(refund_object, "amount")
+            refund_currency = (_get(refund_object, "currency") or "").upper()
+            if refund_amount != refund_record.amount_minor or refund_currency != refund_record.currency:
+                if order:
+                    order.manual_review_required = True
+                logger.error("Stripe refund amount/currency mismatch for refund_id=%s", refund_record.id)
+            else:
+                status = _get(refund_object, "status", "failed" if event_type == "refund.failed" else "pending")
+                refund_record.status = str(status)
             if order and refund_record.status == "succeeded":
                 db.flush()
                 order.refunded_minor = sum(
