@@ -2,7 +2,7 @@
 * @policedbc
 
 # Repository governance and workflow changes require both maintainers.
- /.github/ @cvsz @policedbc
+/.github/ @cvsz @policedbc
 /AGENTS.md @cvsz @policedbc
 /SECURITY.md @cvsz @policedbc
 /LICENSE @cvsz @policedbc
