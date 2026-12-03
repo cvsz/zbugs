@@ -92,3 +92,25 @@ def create_checkout_session(*, order_id: str, order_number: str,
         expires_at=int(time.time()) + 2100,
         **_stripe_request_options(idempotency_key),
     )
+
+
+def create_stripe_refund(*, payment_intent: str, amount_minor: int, reason: str | None, idempotency_key: str):
+    mode = os.getenv("STRIPE_MODE", "test").lower()
+    secret = os.getenv("STRIPE_SECRET_KEY", "")
+    if mode == "test" and not secret.startswith("sk_test_"):
+        raise RuntimeError("Stripe Test Mode key is not configured")
+    if mode == "live" and (
+        not secret.startswith("sk_live_")
+        or os.getenv("ALLOW_LIVE_PAYMENTS", "false").lower() != "true"
+        or os.getenv("COMMERCE_LAUNCH_APPROVED", "false").lower() != "true"
+    ):
+        raise RuntimeError("Live Stripe refunds are not authorized")
+    if mode not in {"test", "live"} or not secret:
+        raise RuntimeError("Stripe credentials are not configured")
+    return stripe.Refund.create(
+        payment_intent=payment_intent,
+        amount=amount_minor,
+        reason=reason,
+        api_key=secret,
+        idempotency_key=idempotency_key,
+    )
