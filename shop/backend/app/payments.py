@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 from urllib.parse import urlparse
 
 import stripe
@@ -61,7 +62,7 @@ def stripe_client_key() -> str:
     return os.environ["STRIPE_SECRET_KEY"]
 
 
-def create_checkout_session(*, order_id: str, order_number: str, currency: str,
+def create_checkout_session(*, order_id: str, order_number: str,
                              line_items: list[dict], idempotency_key: str):
     origin = os.environ["SHOP_PUBLIC_ORIGIN"].rstrip("/")
     return stripe.checkout.Session.create(
@@ -76,7 +77,7 @@ def create_checkout_session(*, order_id: str, order_number: str, currency: str,
         shipping_options=[{"shipping_rate": rate} for rate in _csv("STRIPE_SHIPPING_RATE_IDS")],
         automatic_tax={"enabled": True},
         customer_creation="always",
-        expires_at=None,
+        expires_at=int(time.time()) + 1800,
         api_key=stripe_client_key(),
         idempotency_key=idempotency_key,
     )
