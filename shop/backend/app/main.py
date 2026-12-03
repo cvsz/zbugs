@@ -389,13 +389,23 @@ def create_checkout(
             line_items=stripe_lines,
             idempotency_key=f"zeaz-shop-{order.id}",
         )
+    except (stripe.APIConnectionError, stripe.APIError) as exc:
+        # The request may have reached Stripe even when the response was lost.
+        # Keep the inventory reservation and retry with the same Stripe idempotency key.
+        logger.error("Stripe Checkout outcome is unknown: %s", type(exc).__name__)
+        order.manual_review_required = True
+        db.commit()
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "checkout_outcome_unknown", "message": "Retry with the same Idempotency-Key or reconcile the Stripe session"},
+        ) from None
     except stripe.StripeError as exc:
-        logger.error("Stripe Checkout creation failed: %s", type(exc).__name__)
+        logger.error("Stripe Checkout creation rejected: %s", type(exc).__name__)
         if order.status == OrderStatus.pending_payment:
             _release_reservation(db, order)
             order.status = OrderStatus.cancelled
             db.commit()
-        raise HTTPException(status_code=502, detail="Payment provider is temporarily unavailable") from None
+        raise HTTPException(status_code=502, detail="Payment provider rejected the Checkout request") from None
 
     session_id = _get(session, "id")
     checkout_url = _get(session, "url")
@@ -423,8 +433,12 @@ async def stripe_webhook(request: Request, db: Annotated[Session, Depends(get_db
 
     event_id = _get(event, "id")
     event_type = _get(event, "type")
-    if not event_id or not event_type:
+    event_livemode = _get(event, "livemode")
+    expected_livemode = os.getenv("STRIPE_MODE", "test").lower() == "live"
+    if not event_id or not event_type or not isinstance(event_livemode, bool):
         raise HTTPException(status_code=400, detail="Invalid Stripe event envelope")
+    if event_livemode != expected_livemode:
+        raise HTTPException(status_code=400, detail="Stripe event mode does not match the configured environment")
     webhook_record = StripeWebhookEvent(id=str(event_id), event_type=str(event_type), processing_status="received")
     db.add(webhook_record)
     try:
