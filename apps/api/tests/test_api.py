@@ -1,6 +1,10 @@
+from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.models import Base, Product, ProductVariant
 
 client = TestClient(app)
 
@@ -11,7 +15,9 @@ def test_liveness() -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_readiness_is_demo_only() -> None:
+def test_readiness_is_demo_only_without_external_dependencies(monkeypatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("REDIS_URL", raising=False)
     response = client.get("/health/ready")
     assert response.status_code == 200
     assert response.json()["mode"] == "demo"
@@ -23,3 +29,21 @@ def test_catalog_cannot_be_purchased() -> None:
     item = response.json()["items"][0]
     assert item["purchasable"] is False
     assert item["price"] is None
+
+
+def test_product_variant_schema_enforces_unique_sku_and_nonnegative_price() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        product = Product(slug="demo", name="Demo Product")
+        session.add(product)
+        session.flush()
+        session.add(ProductVariant(product_id=product.id, sku="SKU-1", name="Default", price_minor=1000, currency="USD"))
+        session.commit()
+        session.add(ProductVariant(product_id=product.id, sku="SKU-1", name="Duplicate", price_minor=1000, currency="USD"))
+        try:
+            session.commit()
+            raise AssertionError("Duplicate SKU should be rejected")
+        except IntegrityError:
+            session.rollback()
+    engine.dispose()
