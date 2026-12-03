@@ -1,8 +1,8 @@
-# Production-Grade Python Runtime Dockerfile
+# zBugs repository validation image; not the production application runtime.
 FROM python:3.12-alpine AS runtime
 
-LABEL maintainer="maintainers@example.com"
-LABEL description="zTemplate Production-Grade Python Container Baseline"
+LABEL org.opencontainers.image.vendor="ZEAZDEV"
+LABEL description="zBugs repository validation image"
 
 WORKDIR /app
 

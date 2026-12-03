@@ -1,13 +1,13 @@
 SHELL := /bin/bash
 
 # --- Project metadata --------------------------------------------------------
-REPO ?= cvsz/ztemplate
+REPO ?= cvsz/zbugs
 BRANCH ?= main
 PERMISSION ?= pull
-NAME ?= REPLACE_ME
-OWNER ?= REPLACE_ME
-CODEOWNER ?= REPLACE_ME
-DESCRIPTION ?= REPLACE_ME
+NAME ?= zbugs
+OWNER ?= cvsz
+CODEOWNER ?= cvsz
+DESCRIPTION ?= ZEAZDEV Stompy Bugs Commerce Platform
 APPLY ?= 0
 DRY_RUN ?= 1
 
@@ -56,7 +56,7 @@ RESET := \033[0m
 # =============================================================================
 .PHONY: help
 help: ## Show this help message
-	@printf '$(BOLD)ztemplate - GitHub Repository Template Makefile$(RESET)\n\n'
+	@printf '$(BOLD)zBugs - Stompy Bugs Commerce Platform Makefile$(RESET)\n\n'
 	@printf '$(BOLD)Usage:$(RESET) make <target> [VAR=value]\n\n'
 	@printf '$(BOLD)Project Initialization:$(RESET)\n'
 	@awk '/^.PHONY:.*install/ {getline; print "  make install           - " $$0}' $(MAKEFILE_LIST) | sed 's/## / - /'
@@ -267,13 +267,13 @@ build: ## Run compilation check on all Python scripts
 .PHONY: docker-build
 docker-build: ## Build Docker image
 	@printf '$(BLUE)==> Building Docker image...$(RESET)\n'
-	@docker build -t ztemplate:local .
-	@printf '$(GREEN)Docker image built: ztemplate:local$(RESET)\n'
+	@docker build -t zbugs:local .
+	@printf '$(GREEN)Docker image built: zbugs:local$(RESET)\n'
 
 .PHONY: docker-test
 docker-test: docker-build ## Build and test Docker image
 	@printf '$(BLUE)==> Testing Docker image...$(RESET)\n'
-	@docker run --rm ztemplate:local
+	@docker run --rm zbugs:local
 	@printf '$(GREEN)Docker test passed$(RESET)\n'
 
 # =============================================================================
@@ -309,8 +309,8 @@ dependency-review: ## Run GitHub Actions dependency review (local simulation)
 codeql: ## Run CodeQL analysis (requires CodeQL CLI)
 	@printf '$(BLUE)==> Running CodeQL analysis...$(RESET)\n'
 	@if command -v codeql >/dev/null 2>&1; then \
-		codeql database create /tmp/ztemplate-db --language=python --source-root=. --overwrite 2>/dev/null && \
-		codeql database analyze /tmp/ztemplate-db --format=sarif-latest --output=/tmp/ztemplate-results.sarif 2>/dev/null && \
+		codeql database create /tmp/zbugs-db --language=python --source-root=. --overwrite 2>/dev/null && \
+		codeql database analyze /tmp/zbugs-db --format=sarif-latest --output=/tmp/zbugs-results.sarif 2>/dev/null && \
 		printf '$(GREEN)CodeQL analysis complete$(RESET)\n'; \
 	else \
 		printf '$(YELLOW)CodeQL CLI not installed, skipping$(RESET)\n'; \
@@ -498,7 +498,7 @@ clean: ## Clean build artifacts and caches
 	@find . -type d -name '.pytest_cache' -exec rm -rf {} + 2>/dev/null || true
 	@find . -type d -name '.mypy_cache' -exec rm -rf {} + 2>/dev/null || true
 	@find . -type d -name '.ruff_cache' -exec rm -rf {} + 2>/dev/null || true
-	@rm -rf /tmp/ztemplate-db /tmp/ztemplate-results.sarif 2>/dev/null || true
+	@rm -rf /tmp/zbugs-db /tmp/zbugs-results.sarif 2>/dev/null || true
 	@printf '$(GREEN)Clean complete$(RESET)\n'
 
 .PHONY: doctor

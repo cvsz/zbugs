@@ -1,189 +1,79 @@
-# zTemplate
+# zBugs — Stompy Bugs Commerce Platform
 
-A reusable, security-oriented GitHub project starting point with governance, engineering guidance, CI, AI-agent operating rules, repository validation, and an automated GitHub administration gate.
+An independent, security-first commerce platform for the Stompy Bugs product concept. This repository captures the product requirements, commerce rules, architecture, security controls, and delivery plan discussed for ZEAZDEV.
 
-This repository is a **template foundation**, not a deployable application. A repository generated from it still requires stack-specific implementation, deployment, recovery, observability, and security evidence before that application can be called production ready.
+> **Current state: discovery and documentation foundation.** This repository is not a functioning storefront, payment system, fulfillment service, or production deployment. Real commerce remains disabled until seller authority, product rights, pricing, payment eligibility, shipping, inventory, and applicable product-safety requirements are verified.
 
-## Create a new project
+## Product scope
 
-1. Click **Use this template** on GitHub and clone the generated repository.
-2. Preview project initialization:
+Build an independent D2C commerce experience covering product discovery, cart, checkout, customer orders, preorder handling, payment reconciliation, shipping/tracking, refunds, support, and an administrative console.
 
-   ```bash
-   python3 scripts/bootstrap.py --name my-service --owner my-org --codeowner my-org/maintainers --description 'New service'
-   ```
+The reference product page and shipping page are research inputs only:
 
-3. Apply explicitly, inspect the diff, and review ownership/security files:
+- Product reference: https://d95wfm-wt.myshopify.com/products/stompy-bugs
+- Shipping reference: https://d95wfm-wt.myshopify.com/pages/stompy-bugs-shipping
 
-   ```bash
-   python3 scripts/bootstrap.py --name my-service --owner my-org --codeowner my-org/maintainers --description 'New service' --apply
-   make validate-template
-   ```
+The implementation must not depend on Shopify at runtime. Reproduce only the general customer journey and required functionality. Do not copy proprietary source code, brand assets, photos, video, or marketing copy without documented permission.
 
-4. Select an optional [project profile](docs/profiles.md), replace placeholder `Makefile` / `Dockerfile`, and complete the [Implementation Checklist](IMPLEMENTATION-CHECKLIST.md).
-5. Configure and verify repository administration controls from an authenticated GitHub admin identity:
+## Architecture direction
 
-   ```bash
-   gh variable set INDEPENDENT_REVIEWER --repo my-org/my-service --body reviewer-login
-   python3 scripts/github_admin.py --repo my-org/my-service --apply
-   ```
+- Modular monolith initially; split services only when justified by measured operational needs.
+- Storefront/admin: Next.js, TypeScript, Tailwind CSS.
+- API: FastAPI, Pydantic, OpenAPI.
+- Persistence: PostgreSQL, SQLAlchemy, Alembic.
+- Cache/work queue: Redis and Python workers.
+- Media: S3-compatible object storage.
+- Runtime: Docker Compose initially; Kubernetes only when justified.
+- Edge: Cloudflare for DNS/CDN/WAF/TLS under the designated infrastructure owner's control.
+- Quality: Pytest, Playwright, GitHub Actions, CodeQL, dependency review.
 
-6. Add stack-specific CI, security, release, deployment, backup/restore, rollback, monitoring, and operational evidence.
+These are proposed defaults, not evidence that the application stack has been implemented.
 
-See the complete [startup guide](docs/startup.md).
+## Repository map
 
-## Included
+- [Product requirements](docs/product/requirements.md)
+- [Commerce rules](docs/business/commerce-rules.md)
+- [System architecture](docs/architecture/system-architecture.md)
+- [Order state machine](docs/architecture/order-state-machine.md)
+- [Storefront UX specification](docs/ux/storefront-spec.md)
+- [Data model](docs/database/data-model.md)
+- [Security threat model](docs/security/threat-model.md)
+- [Implementation roadmap](docs/roadmap/implementation-plan.md)
+- [Acceptance criteria](docs/verification/acceptance-criteria.md)
+- [Implementation checklist](IMPLEMENTATION-CHECKLIST.md)
+- [Security policy](SECURITY.md)
 
-- Issue and pull request templates
-- CODEOWNERS and governance guidance
-- Security and support policies
-- CI repository-baseline validation
-- CodeQL security scanning
-- Dependency Review
-- Dependabot configuration
-- Immutable SHA pinning for baseline GitHub Actions
-- Release guidance and release-note configuration
-- Repository structure and local Markdown-link validation
-- GitHub administration automation with read-back verification
-- Conventional commit / PR guidance
-- Documentation, ADR, changelog, and roadmap structure
-- Environment example
-- Docker and Makefile placeholders
-- Cloudflare/Terraform ownership contract
-- Cross-agent ZEAZ engineering execution layer
-- Reusable skill/catalog structure
-- Opt-in safe weekly template-update PRs for generated repositories
+## Verified facts, assumptions, and unknowns
 
-## Repository administration gate
+Known from the reference material reviewed so far: the concept is an interactive floor projector game in which projected bugs/objects are stomped during indoor play. The details must be revalidated against current authorized product materials before becoming customer-facing claims.
 
-`scripts/github_admin.py` is dry-run by default.
+Unknown and must not be fabricated: seller legal identity and jurisdiction, authorization to sell the product, product specifications and safety certifications, price, SKU, available inventory, preorder capacity, payment provider eligibility, payout account, shipping origin/carrier/countries/rates, tax obligations, warranty, and final return/refund terms.
 
-Set `INDEPENDENT_REVIEWER` to a valid GitHub login that is independent of the pull request author. The workflow's `verify-independent-approval` job checks that the latest review from this account approves the exact current head; make this status check required in branch protection.
+## Safety gates
 
-Apply and verify:
+- Demo/catalog mode only until all commercial facts are verified.
+- No live payment capture, real orders, or customer PII collection during the demo phase.
+- Payment redirects are never proof of payment; verify signed webhooks or server-to-server provider status.
+- Never store raw card data.
+- Enforce server-side authorization, tenant/object ownership, webhook idempotency, inventory concurrency controls, and immutable order-item snapshots.
+- Keep payment state separate from fulfillment state.
+- Do not claim production readiness from documentation or green template CI alone.
 
-```bash
-gh variable set INDEPENDENT_REVIEWER --repo OWNER/REPO --body reviewer-login
-python3 scripts/github_admin.py --repo OWNER/REPO --apply
-```
+## Getting started
 
-Verify without mutation:
+1. Read [AGENTS.md](AGENTS.md), [SECURITY.md](SECURITY.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
+2. Review the discovery and architecture documents under `docs/`.
+3. Resolve the unknowns in the requirements document before enabling checkout.
+4. Implement the smallest vertical slice with tests and security controls.
+5. Use feature branches and pull requests. Independent review by `policedbc` is required; `cvsz` performs authorized merge actions only after all required checks and governance gates pass.
 
-```bash
-python3 scripts/github_admin.py --repo OWNER/REPO --verify
-```
+## Status vocabulary
 
-The helper is designed to enforce or verify:
-
-- pull-request review before merge
-- CODEOWNERS review
-- stale-review dismissal
-- approval after the latest push
-- conversation resolution
-- strict required status checks
-- administrator enforcement
-- no force pushes
-- no protected-branch deletion
-- Dependabot vulnerability alerts/security fixes
-- private vulnerability reporting
-- secret scanning/push protection when available
-- read-only default Actions token permissions
-- Actions cannot approve pull requests
-
-Presence of this script is not evidence that a generated repository is configured. The effective settings must be read back successfully.
-
-See [GitHub repository administration gate](docs/ai/guides/github-repository-admin.md).
-
-## AI engineering execution layer
-
-- [ZEAZ engineering execution framework](ZEAZ-INTRODUCTION.md)
-- [Repository agent contract](AGENTS.md)
-- [Claude Code instructions](CLAUDE.md)
-- [OpenCode instructions](OPENCODE.md)
-- [Reusable AI playbooks and prompts](docs/ai/README.md)
-- [ECC integration](docs/ai/guides/ecc-integration.md)
-- [ZEAZ skills catalog](skills/README.md)
-
-These files guide execution and evidence handling. They are not production-readiness evidence by themselves.
-
-## DNS and public hostnames
-
-Do not add duplicate Cloudflare/DNS ownership to a generated project. Public DNS and shared tunnel ingress must have one designated owning repository.
-
-See [Cloudflare and Terraform ownership](docs/cloudflare-terraform.md).
-
-## Template limitations
-
-- Baseline CI validates template structure and bootstrap behavior; generated projects must add real application lint/build/test/security checks.
-- The included Dockerfile and application Makefile targets are placeholders and must not ship unchanged.
-- Shared infrastructure remains owned by the designated infrastructure repository.
-- `scripts/github_admin.py` requires an authenticated GitHub identity with repository Administration permission.
-- A green CI run proves only the checks that actually ran; it does not prove application production readiness.
-- Generated repositories must independently verify deployment, rollback, backup/restore, observability, security, capacity, and incident-response gates that apply to the real system.
-
-## Repository structure
-
-```text
-.github/
-  ISSUE_TEMPLATE/
-  workflows/
-  CODEOWNERS
-  PULL_REQUEST_TEMPLATE.md
-  dependabot.yml
-  release.yml
-docs/
-  adr/
-  ai/
-    guides/
-    playbooks/
-    prompts/
-  architecture.md
-  development.md
-  release.md
-  repository-rollout.md
-  startup.md
-scripts/
-  bootstrap.py
-  github_admin.py
-  validate_repo.py
-skills/
-components.d/
-plugins.d/
-AGENTS.md
-CLAUDE.md
-OPENCODE.md
-ZEAZ-INTRODUCTION.md
-ecc-install.json
-CHANGELOG.md
-CODE_OF_CONDUCT.md
-CONTRIBUTING.md
-GOVERNANCE.md
-IMPLEMENTATION-CHECKLIST.md
-LICENSE
-Makefile
-README.md
-ROADMAP.md
-SECURITY.md
-```
-
-## Principles
-
-- Secure by default
-- Least privilege
-- Immutable/reproducible automation where practical
-- Small, reviewable pull requests
-- Documentation as part of delivery
-- Evidence-backed readiness claims
-- No weakening of security gates merely to make CI green
-- Explicit rollback/recovery practices
-- Repository-specific policy is preserved when rolling the baseline into existing projects
-
-## Rollout to existing repositories
-
-Do not bulk-copy this template over an established repository.
-
-Use the [repository rollout guide](docs/repository-rollout.md) to audit the target first and port only missing compatible controls.
+- **Proposed**: design or plan only.
+- **Partial**: some implementation exists; remaining scope is explicit.
+- **Verified**: supported by reproducible evidence on the exact commit/environment.
+- **Blocked**: cannot safely proceed because a prerequisite or authorization is missing.
 
 ## License
 
-MIT. See `LICENSE`.
+See [LICENSE](LICENSE). Confirm commercial rights and third-party asset licenses separately before launch.
