@@ -19,8 +19,8 @@ from starlette.responses import JSONResponse
 
 from .commerce import require_admin
 from .db import get_db
-from .models import Order, OrderItem, OrderStatus, Product, StripeWebhookEvent
-from .payments import checkout_configuration_error, checkout_is_enabled, create_checkout_session
+from .models import Order, OrderAuditEvent, OrderItem, OrderStatus, Product, StripeRefund, StripeWebhookEvent
+from .payments import checkout_configuration_error, checkout_is_enabled, create_checkout_session, create_stripe_refund
 
 
 logger = logging.getLogger("zeaz.shop.payments")
@@ -49,6 +49,39 @@ class ProductCreate(BaseModel):
     currency: str | None = Field(default=None, min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
     stock_on_hand: int = Field(default=0, ge=0, le=1000000)
     published: bool = False
+
+
+class RefundRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    amount_minor: int | None = Field(default=None, ge=1, le=2_147_483_647)
+    reason: str | None = Field(default=None, pattern=r"^(duplicate|fraudulent|requested_by_customer)$")
+
+
+class OrderOperationsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str | None = Field(default=None, pattern=r"^(processing|fulfilled)$")
+    shipping_carrier: str | None = Field(default=None, max_length=80)
+    tracking_number: str | None = Field(default=None, max_length=120)
+
+
+class OrderOut(BaseModel):
+    id: str
+    order_number: str
+    status: str
+    currency: str
+    subtotal_minor: int
+    total_minor: int
+    refunded_minor: int
+    customer_name: str | None
+    customer_email: str | None
+    shipping_address: str | None
+    shipping_carrier: str | None
+    tracking_number: str | None
+    shipped_at: datetime | None
+    manual_review_required: bool
+    paid_at: datetime | None
+    created_at: datetime
+    items: list[dict]
 
 
 class CheckoutItem(BaseModel):
@@ -291,6 +324,194 @@ def _apply_checkout_session(db: Session, event_type: str, session_object) -> Non
             order.status = OrderStatus.cancelled
 
 
+@app.post("/api/admin/orders/{order_id}/refund", status_code=202, dependencies=[Depends(require_admin)])
+def admin_create_refund(
+    order_id: str,
+    payload: RefundRequest,
+    db: Annotated[Session, Depends(get_db)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+):
+    if not idempotency_key or not re.fullmatch(r"[A-Za-z0-9._:-]{16,128}", idempotency_key):
+        raise HTTPException(status_code=400, detail="A valid Idempotency-Key header is required")
+    order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    existing = db.scalar(select(StripeRefund).where(StripeRefund.idempotency_key == idempotency_key))
+    if existing:
+        if existing.order_id != order.id:
+            raise HTTPException(status_code=409, detail="Refund idempotency key belongs to another order")
+        if existing.status in {"succeeded", "failed"}:
+            return {"refund_id": existing.id, "status": existing.status, "amount_minor": existing.amount_minor}
+        refund_record = existing
+    else:
+        if order.status not in {OrderStatus.paid, OrderStatus.processing, OrderStatus.fulfilled}:
+            raise HTTPException(status_code=409, detail="Only paid orders can be refunded")
+        if not order.stripe_payment_intent_id:
+            raise HTTPException(status_code=409, detail="Order has no verified Stripe payment intent")
+        pending_minor = sum(
+            item.amount_minor for item in db.scalars(
+                select(StripeRefund).where(StripeRefund.order_id == order.id, StripeRefund.status.in_(["pending", "requires_action"]))
+            ).all()
+        )
+        refundable = order.total_minor - order.refunded_minor - pending_minor
+        amount = payload.amount_minor if payload.amount_minor is not None else refundable
+        if amount <= 0 or amount > refundable:
+            raise HTTPException(status_code=422, detail="Refund amount exceeds the remaining refundable balance")
+        refund_record = StripeRefund(
+            order_id=order.id,
+            idempotency_key=idempotency_key,
+            amount_minor=amount,
+            currency=order.currency,
+            status="pending",
+            reason=payload.reason,
+        )
+        db.add(refund_record)
+        db.commit()
+        db.refresh(refund_record)
+
+    try:
+        result = create_stripe_refund(
+            payment_intent=order.stripe_payment_intent_id,
+            amount_minor=refund_record.amount_minor,
+            reason=refund_record.reason,
+            idempotency_key=f"zeaz-refund-{refund_record.id}",
+            order_id=order.id,
+        )
+    except (stripe.APIConnectionError, stripe.APIError) as exc:
+        order.manual_review_required = True
+        db.commit()
+        logger.error("Stripe refund outcome unknown for order_id=%s error=%s", order.id, type(exc).__name__)
+        raise HTTPException(status_code=503, detail={"code": "refund_outcome_unknown", "refund_id": refund_record.id}) from None
+    except stripe.StripeError as exc:
+        refund_record.status = "failed"
+        db.commit()
+        logger.error("Stripe refund rejected for order_id=%s error=%s", order.id, type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Stripe rejected the refund request") from None
+
+    refund_record.stripe_refund_id = _get(result, "id")
+    refund_record.status = _get(result, "status", "pending")
+    if refund_record.status == "succeeded":
+        db.flush()
+        order.refunded_minor = sum(
+            item.amount_minor for item in db.scalars(
+                select(StripeRefund).where(StripeRefund.order_id == order.id, StripeRefund.status == "succeeded")
+            ).all()
+        )
+        if order.refunded_minor >= order.total_minor:
+            order.status = OrderStatus.refunded
+    db.add(OrderAuditEvent(
+        order_id=order.id,
+        actor="admin-api-key",
+        action="refund_requested",
+        details=json.dumps({"refund_id": refund_record.id, "amount_minor": refund_record.amount_minor, "status": refund_record.status}),
+    ))
+    db.commit()
+    return {"refund_id": refund_record.id, "stripe_refund_id": refund_record.stripe_refund_id, "status": refund_record.status, "amount_minor": refund_record.amount_minor}
+
+
+@app.get("/api/admin/orders", dependencies=[Depends(require_admin)])
+def admin_list_orders(
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=50, ge=1, le=200),
+    status: str | None = Query(default=None, max_length=32),
+):
+    statement = select(Order).order_by(Order.created_at.desc()).limit(limit)
+    if status:
+        try:
+            parsed_status = OrderStatus(status)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid order status") from None
+        statement = select(Order).where(Order.status == parsed_status).order_by(Order.created_at.desc()).limit(limit)
+    orders = db.scalars(statement).all()
+    return [_serialize_order(order) for order in orders]
+
+
+@app.get("/api/admin/orders/{order_id}", dependencies=[Depends(require_admin)])
+def admin_get_order(order_id: str, db: Annotated[Session, Depends(get_db)]):
+    order = db.scalar(select(Order).where(Order.id == order_id))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    events = db.scalars(
+        select(OrderAuditEvent).where(OrderAuditEvent.order_id == order.id).order_by(OrderAuditEvent.created_at.desc()).limit(100)
+    ).all()
+    result = _serialize_order(order)
+    result["audit"] = [{"actor": e.actor, "action": e.action, "details": e.details, "created_at": e.created_at.isoformat()} for e in events]
+    return result
+
+
+def _serialize_order(order: Order) -> dict:
+    return {
+        "id": order.id,
+        "order_number": order.order_number,
+        "status": order.status.value,
+        "currency": order.currency,
+        "subtotal_minor": order.subtotal_minor,
+        "total_minor": order.total_minor,
+        "refunded_minor": order.refunded_minor,
+        "customer_name": order.customer_name,
+        "customer_email": order.customer_email,
+        "shipping_address": order.shipping_address,
+        "shipping_carrier": order.shipping_carrier,
+        "tracking_number": order.tracking_number,
+        "shipped_at": order.shipped_at.isoformat() if order.shipped_at else None,
+        "manual_review_required": order.manual_review_required,
+        "paid_at": order.paid_at.isoformat() if order.paid_at else None,
+        "created_at": order.created_at.isoformat(),
+        "items": [{
+            "sku": item.sku_snapshot,
+            "name": item.name_snapshot,
+            "quantity": item.quantity,
+            "unit_price_minor": item.unit_price_minor,
+            "line_total_minor": item.line_total_minor,
+        } for item in order.items],
+    }
+
+
+@app.patch("/api/admin/orders/{order_id}", dependencies=[Depends(require_admin)])
+def admin_update_order(
+    order_id: str,
+    payload: OrderOperationsUpdate,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+):
+    order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.manual_review_required:
+        raise HTTPException(status_code=409, detail="Order requires payment/inventory reconciliation before fulfillment")
+    if payload.shipping_carrier is not None:
+        order.shipping_carrier = payload.shipping_carrier.strip() or None
+    if payload.tracking_number is not None:
+        order.tracking_number = payload.tracking_number.strip() or None
+    action = "shipping_details_updated"
+    if payload.status:
+        target = OrderStatus(payload.status)
+        if target == OrderStatus.processing and order.status != OrderStatus.paid:
+            raise HTTPException(status_code=409, detail="Only paid orders can enter processing")
+        if target == OrderStatus.fulfilled:
+            if order.status not in {OrderStatus.paid, OrderStatus.processing}:
+                raise HTTPException(status_code=409, detail="Only paid or processing orders can be fulfilled")
+            if not order.shipping_carrier or not order.tracking_number:
+                raise HTTPException(status_code=422, detail="Carrier and tracking number are required before fulfillment")
+            order.shipped_at = datetime.now(timezone.utc)
+        order.status = target
+        action = "status_changed"
+    event = OrderAuditEvent(
+        order_id=order.id,
+        actor="admin-api-key",
+        action=action,
+        details=json.dumps({
+            "status": order.status.value,
+            "shipping_carrier": order.shipping_carrier,
+            "tracking_number": order.tracking_number,
+        }, ensure_ascii=False),
+    )
+    db.add(event)
+    db.commit()
+    db.refresh(order)
+    return _serialize_order(order)
+
+
 @app.post("/api/checkout/session", status_code=201)
 def create_checkout(
     payload: CheckoutRequest,
@@ -456,6 +677,37 @@ async def stripe_webhook(request: Request, db: Annotated[Session, Depends(get_db
         "checkout.session.expired",
     }:
         _apply_checkout_session(db, str(event_type), session_object)
+        webhook_record.processing_status = "processed"
+    elif event_type in {"refund.updated", "refund.failed"}:
+        refund_object = session_object
+        stripe_refund_id = _get(refund_object, "id")
+        refund_record = db.scalar(select(StripeRefund).where(StripeRefund.stripe_refund_id == stripe_refund_id).with_for_update())
+        if refund_record is None:
+            payment_intent = _get(refund_object, "payment_intent")
+            order = db.scalar(select(Order).where(Order.stripe_payment_intent_id == payment_intent).with_for_update()) if payment_intent else None
+            if order:
+                order.manual_review_required = True
+                logger.error("Unmatched Stripe refund webhook for order_id=%s", order.id)
+        else:
+            order = db.scalar(select(Order).where(Order.id == refund_record.order_id).with_for_update())
+            refund_amount = _get(refund_object, "amount")
+            refund_currency = (_get(refund_object, "currency") or "").upper()
+            if refund_amount != refund_record.amount_minor or refund_currency != refund_record.currency:
+                if order:
+                    order.manual_review_required = True
+                logger.error("Stripe refund amount/currency mismatch for refund_id=%s", refund_record.id)
+            else:
+                status = _get(refund_object, "status", "failed" if event_type == "refund.failed" else "pending")
+                refund_record.status = str(status)
+            if order and refund_record.status == "succeeded":
+                db.flush()
+                order.refunded_minor = sum(
+                    item.amount_minor for item in db.scalars(
+                        select(StripeRefund).where(StripeRefund.order_id == order.id, StripeRefund.status == "succeeded")
+                    ).all()
+                )
+                if order.refunded_minor >= order.total_minor:
+                    order.status = OrderStatus.refunded
         webhook_record.processing_status = "processed"
     else:
         webhook_record.processing_status = "ignored"
