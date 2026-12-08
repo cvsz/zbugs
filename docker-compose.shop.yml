@@ -1,0 +1,109 @@
+name: zeaz-shop
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-zeaz_shop}
+      POSTGRES_USER: ${POSTGRES_USER:-zeaz_shop}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.shop}
+    volumes:
+      - shop-postgres:/var/lib/postgresql/data
+    networks:
+      - shop-internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zeaz_shop} -d ${POSTGRES_DB:-zeaz_shop}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build:
+      context: ./shop/backend
+    image: zeaz-shop-api:local
+    environment:
+      APP_ENV: ${APP_ENV:-demo}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-zeaz_shop}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-zeaz_shop}
+      SHOP_ALLOWED_HOSTS: ${SHOP_ALLOWED_HOSTS:-localhost,127.0.0.1,shop.zeaz.dev}
+      SHOP_ADMIN_API_KEY: ${SHOP_ADMIN_API_KEY:?Set SHOP_ADMIN_API_KEY in .env.shop}
+      SHOP_PUBLIC_ORIGIN: ${SHOP_PUBLIC_ORIGIN:-https://shop.zeaz.dev}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-stripe}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      STRIPE_MODE: ${STRIPE_MODE:-test}
+      STRIPE_ALLOWED_SHIPPING_COUNTRIES: ${STRIPE_ALLOWED_SHIPPING_COUNTRIES:-}
+      STRIPE_SHIPPING_RATE_IDS: ${STRIPE_SHIPPING_RATE_IDS:-}
+      STRIPE_AUTOMATIC_TAX_ENABLED: ${STRIPE_AUTOMATIC_TAX_ENABLED:-false}
+      CHECKOUT_ENABLED: ${CHECKOUT_ENABLED:-false}
+      ORDER_CREATION_ENABLED: ${ORDER_CREATION_ENABLED:-false}
+      PAYMENT_CAPTURE_ENABLED: ${PAYMENT_CAPTURE_ENABLED:-false}
+      CUSTOMER_DATA_COLLECTION_ENABLED: ${CUSTOMER_DATA_COLLECTION_ENABLED:-false}
+      ALLOW_LIVE_PAYMENTS: ${ALLOW_LIVE_PAYMENTS:-false}
+      COMMERCE_LAUNCH_APPROVED: ${COMMERCE_LAUNCH_APPROVED:-false}
+    expose:
+      - "8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - shop-internal
+      - shop-ingress
+      - shop-egress
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/healthz', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  storefront:
+    build:
+      context: ./shop/frontend
+    image: zeaz-shop-storefront:local
+    ports:
+      - "127.0.0.1:${SHOP_BIND_PORT:-8088}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - shop-ingress
+    user: "101:101"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev,uid=101,gid=101,mode=0755
+      - /var/cache/nginx:size=16m,uid=101,gid=101,mode=0755
+      - /var/run:size=1m,uid=101,gid=101,mode=0755
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+networks:
+  shop-internal:
+    driver: bridge
+    internal: true
+  shop-ingress:
+    driver: bridge
+  shop-egress:
+    driver: bridge
+
+volumes:
+  shop-postgres:
