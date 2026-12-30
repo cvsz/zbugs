@@ -84,13 +84,16 @@ def validate_markdown_links() -> list[str]:
                 else md.parent
             )
             resolved = (link_base / target).resolve()
+            lineno = text.count("\n", 0, match.start()) + 1
             try:
                 resolved.relative_to(ROOT.resolve())
             except ValueError:
-                errors.append(f"{md.relative_to(ROOT)}: link escapes repository: {raw}")
+                errors.append(
+                    f"{md.relative_to(ROOT)}:{lineno}: link escapes repository"
+                )
                 continue
             if not resolved.exists():
-                errors.append(f"{md.relative_to(ROOT)}: broken local link: {raw}")
+                errors.append(f"{md.relative_to(ROOT)}:{lineno}: broken local link")
     return errors
 
 
@@ -197,7 +200,9 @@ def validate_python_syntax() -> list[str]:
             try:
                 compile(py.read_text(encoding="utf-8"), str(py), "exec")
             except SyntaxError as exc:
-                errors.append(f"{py.relative_to(ROOT)}:{exc.lineno}: {exc.msg}")
+                errors.append(
+                    f"{py.relative_to(ROOT)}:{exc.lineno}: invalid Python syntax"
+                )
     return errors
 
 
@@ -212,14 +217,12 @@ def validate_shell_syntax() -> list[str]:
             try:
                 proc = subprocess.run(
                     ["bash", "-n", str(sh)],
-                    capture_output=True,
-                    text=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
                     check=False,
                 )
                 if proc.returncode != 0:
-                    errors.append(
-                        f"{sh.relative_to(ROOT)}: shell syntax error: {proc.stderr.strip()}"
-                    )
+                    errors.append(f"{sh.relative_to(ROOT)}: shell syntax error")
             except FileNotFoundError:
                 errors.append(
                     f"{sh.relative_to(ROOT)}: bash not available for syntax check"
@@ -242,7 +245,9 @@ def validate_yaml_syntax() -> list[str]:
             with open(yml, encoding="utf-8") as fh:
                 yaml.safe_load(fh)
         except yaml.YAMLError as exc:
-            errors.append(f"{yml.relative_to(ROOT)}: invalid YAML: {exc}")
+            mark = getattr(exc, "problem_mark", None)
+            line = f":{mark.line + 1}" if mark is not None else ""
+            errors.append(f"{yml.relative_to(ROOT)}{line}: invalid YAML syntax")
     return errors
 
 
@@ -257,6 +262,8 @@ def main() -> int:
         + validate_yaml_syntax()
     )
     if errors:
+        # Validation diagnostics contain locations and fixed categories only;
+        # never log link targets, source snippets or raw parser output.
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
         return 1
