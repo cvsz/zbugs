@@ -53,7 +53,7 @@ python3 scripts/github_admin.py --repo my-org/my-service --verify
 
 This step requires an authenticated `gh` identity with repository Administration permission.
 
-Before applying, set `INDEPENDENT_REVIEWER` to a valid GitHub login that is not the pull request author. The script requires the `verify-independent-approval` status check and verifies that the variable exists. Require that check in branch protection; a workflow job alone does not enforce a merge gate.
+Before applying, set `INDEPENDENT_REVIEWER` to a valid GitHub login that is not the pull request author. The script requires the `verify-independent-approval` status check and verifies that the variable exists. Request the independent reviewer manually from the owner account. The workflow reads metadata on PR and review events and does not request or submit reviews. Before requiring this supplementary check, bootstrap genuine independent approval, native CODEOWNERS, stale-review dismissal, approval after the last push, strict required checks, and admin enforcement. PR-controlled workflow code is not a sole trusted review gate; never allow pull_request_target merely to make this check run.
 
 Do not treat the presence of the script as proof that branch/security settings are enabled.
 

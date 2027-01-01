@@ -86,8 +86,8 @@ while IFS=$'\t' read -r repo base archived fork disabled mirror_url; do
   )
   gh pr create -R "$repo" --head "$BRANCH" --base "$base" \
     --title "ci: establish independent PR review gate" \
-    --body "Adds a request workflow and exact-head independent-approval check. Before merge, configure repository variable INDEPENDENT_REVIEWER=$REVIEWER and require the verify-independent-approval status check. Does not approve, merge, or bypass branch rules."
+    --body "Adds a read-only exact-head independent-approval check. Request the reviewer manually; configure INDEPENDENT_REVIEWER=$REVIEWER and bootstrap native independent review/CODEOWNERS, stale dismissal, latest-push approval and strict rules before requiring the supplementary check. Does not approve, merge, or bypass branch rules."
   printf 'PR CREATED %s\n' "$repo"
 done
 
-echo "NOTE: A requested review is not an enforced gate unless verify-independent-approval is required by branch protection."
+echo "NOTE: A requested review is not an approval. Native independent reviewer and CODEOWNERS branch rules must be enforced; verify-independent-approval is supplementary."
