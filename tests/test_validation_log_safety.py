@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import subprocess
 import tempfile
 import unittest
 import warnings
@@ -111,6 +112,43 @@ class ValidationLoggingTests(unittest.TestCase):
                 self.assertEqual(vr.main(), 1)
             self.assertNotIn("\n::warning::", stderr.getvalue())
             self.assertIn(r"broken\x0a::warning::.md", stderr.getvalue())
+
+    def test_tracked_secret_filename_is_not_logged(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            path = root / (MARKER + ".key")
+            path.write_text("synthetic fixture", encoding="utf-8")
+            subprocess.run(["git", "-C", str(root), "add", "--", path.name], check=True)
+            stderr = io.StringIO()
+            with (
+                patch.object(vr, "ROOT", root),
+                patch.object(vr, "REQUIRED_PATHS", ()),
+                contextlib.redirect_stderr(stderr),
+            ):
+                self.assertTrue(vr.validate_no_tracked_secrets())
+                self.assertEqual(vr.main(), 1)
+            self.assertIn("tracked-file security validation failed", stderr.getvalue())
+            self.assertNotIn(MARKER, stderr.getvalue())
+
+    def test_secret_scan_diagnostic_is_not_logged(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            path = root / (MARKER + ".py")
+            path.write_text("api_key = 'synthetic-fixture-only'\n", encoding="utf-8")
+            stderr = io.StringIO()
+            with (
+                patch.object(vr, "ROOT", root),
+                patch.object(vr, "REQUIRED_PATHS", ()),
+                contextlib.redirect_stderr(stderr),
+            ):
+                self.assertTrue(vr.validate_no_secret_content())
+                self.assertEqual(vr.main(), 1)
+            self.assertIn(
+                "source-content security validation failed", stderr.getvalue()
+            )
+            self.assertNotIn(MARKER, stderr.getvalue())
 
 
 if __name__ == "__main__":

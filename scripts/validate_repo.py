@@ -288,13 +288,25 @@ def main() -> int:
     errors = (
         validate_required_paths()
         + validate_markdown_links()
-        + validate_no_tracked_secrets()
-        + validate_no_secret_content()
         + validate_python_syntax()
         + validate_shell_syntax()
         + validate_yaml_syntax()
     )
-    if errors:
+    # Secret scanner diagnostics may contain sensitive filenames. Keep their
+    # detailed findings out of public CI output; emit fixed failure categories.
+    tracked_findings = validate_no_tracked_secrets()
+    content_findings = validate_no_secret_content()
+    if tracked_findings:
+        print(
+            "ERROR: tracked-file security validation failed; inspect locally",
+            file=sys.stderr,
+        )
+    if content_findings:
+        print(
+            "ERROR: source-content security validation failed; inspect locally",
+            file=sys.stderr,
+        )
+    if errors or tracked_findings or content_findings:
         # Validation diagnostics contain locations and fixed categories only;
         # never log link targets, source snippets or raw parser output.
         for error in errors:
