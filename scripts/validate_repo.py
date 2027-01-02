@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -49,6 +50,14 @@ SECRET_CONTENT_RE = re.compile(
 )
 
 
+def safe_diagnostic(value: str) -> str:
+    """Keep operator locations readable while preventing log-line injection."""
+    return "".join(
+        f"\\x{ord(char):02x}" if ord(char) < 32 or ord(char) == 127 else char
+        for char in value
+    )
+
+
 def validate_required_paths() -> list[str]:
     errors: list[str] = []
     for rel in REQUIRED_PATHS:
@@ -70,7 +79,11 @@ def validate_markdown_links() -> list[str]:
     for md in sorted(ROOT.rglob("*.md")):
         if ".git" in md.parts:
             continue
-        text = md.read_text(encoding="utf-8")
+        try:
+            text = md.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            errors.append(f"{md.relative_to(ROOT)}: cannot read UTF-8 file")
+            continue
         for match in LINK_RE.finditer(text):
             raw = match.group(1).strip()
             if not raw or raw.startswith(SKIP_PREFIXES):
@@ -83,14 +96,24 @@ def validate_markdown_links() -> list[str]:
                 if md.relative_to(ROOT).as_posix() == "templates/project-readme.md"
                 else md.parent
             )
-            resolved = (link_base / target).resolve()
+            lineno = text.count("\n", 0, match.start()) + 1
+            try:
+                resolved = (link_base / target).resolve()
+            except (OSError, RuntimeError, ValueError):
+                errors.append(f"{md.relative_to(ROOT)}:{lineno}: invalid local link")
+                continue
             try:
                 resolved.relative_to(ROOT.resolve())
             except ValueError:
-                errors.append(f"{md.relative_to(ROOT)}: link escapes repository: {raw}")
+                errors.append(
+                    f"{md.relative_to(ROOT)}:{lineno}: link escapes repository"
+                )
                 continue
-            if not resolved.exists():
-                errors.append(f"{md.relative_to(ROOT)}: broken local link: {raw}")
+            try:
+                if not resolved.exists():
+                    errors.append(f"{md.relative_to(ROOT)}:{lineno}: broken local link")
+            except (OSError, ValueError):
+                errors.append(f"{md.relative_to(ROOT)}:{lineno}: invalid local link")
     return errors
 
 
@@ -195,9 +218,22 @@ def validate_python_syntax() -> list[str]:
             continue
         for py in sorted(base.rglob("*.py")):
             try:
-                compile(py.read_text(encoding="utf-8"), str(py), "exec")
+                source = py.read_text(encoding="utf-8")
+                with warnings.catch_warnings(record=True) as caught:
+                    compile(source, str(py), "exec")
+                for warning in caught:
+                    location = safe_diagnostic(
+                        f"{py.relative_to(ROOT)}:{warning.lineno}"
+                    )
+                    print(
+                        f"WARNING: {location}: Python syntax warning", file=sys.stderr
+                    )
             except SyntaxError as exc:
-                errors.append(f"{py.relative_to(ROOT)}:{exc.lineno}: {exc.msg}")
+                errors.append(
+                    f"{py.relative_to(ROOT)}:{exc.lineno}: invalid Python syntax"
+                )
+            except (OSError, UnicodeError):
+                errors.append(f"{py.relative_to(ROOT)}: cannot read UTF-8 file")
     return errors
 
 
@@ -212,14 +248,12 @@ def validate_shell_syntax() -> list[str]:
             try:
                 proc = subprocess.run(
                     ["bash", "-n", str(sh)],
-                    capture_output=True,
-                    text=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
                     check=False,
                 )
                 if proc.returncode != 0:
-                    errors.append(
-                        f"{sh.relative_to(ROOT)}: shell syntax error: {proc.stderr.strip()}"
-                    )
+                    errors.append(f"{sh.relative_to(ROOT)}: shell syntax error")
             except FileNotFoundError:
                 errors.append(
                     f"{sh.relative_to(ROOT)}: bash not available for syntax check"
@@ -241,8 +275,12 @@ def validate_yaml_syntax() -> list[str]:
         try:
             with open(yml, encoding="utf-8") as fh:
                 yaml.safe_load(fh)
+        except (OSError, UnicodeError):
+            errors.append(f"{yml.relative_to(ROOT)}: cannot read UTF-8 file")
         except yaml.YAMLError as exc:
-            errors.append(f"{yml.relative_to(ROOT)}: invalid YAML: {exc}")
+            mark = getattr(exc, "problem_mark", None)
+            line = f":{mark.line + 1}" if mark is not None else ""
+            errors.append(f"{yml.relative_to(ROOT)}{line}: invalid YAML syntax")
     return errors
 
 
@@ -250,15 +288,29 @@ def main() -> int:
     errors = (
         validate_required_paths()
         + validate_markdown_links()
-        + validate_no_tracked_secrets()
-        + validate_no_secret_content()
         + validate_python_syntax()
         + validate_shell_syntax()
         + validate_yaml_syntax()
     )
-    if errors:
+    # Secret scanner diagnostics may contain sensitive filenames. Keep their
+    # detailed findings out of public CI output; emit fixed failure categories.
+    tracked_findings = validate_no_tracked_secrets()
+    content_findings = validate_no_secret_content()
+    if tracked_findings:
+        print(
+            "ERROR: tracked-file security validation failed; inspect locally",
+            file=sys.stderr,
+        )
+    if content_findings:
+        print(
+            "ERROR: source-content security validation failed; inspect locally",
+            file=sys.stderr,
+        )
+    if errors or tracked_findings or content_findings:
+        # Validation diagnostics contain locations and fixed categories only;
+        # never log link targets, source snippets or raw parser output.
         for error in errors:
-            print(f"ERROR: {error}", file=sys.stderr)
+            print(f"ERROR: {safe_diagnostic(error)}", file=sys.stderr)
         return 1
     print("Repository structure, links, syntax, and security validation passed.")
     return 0
